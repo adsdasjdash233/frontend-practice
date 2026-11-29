@@ -3,6 +3,8 @@ import { useNavigate, Link } from "react-router-dom";
 import { formatDate } from "../utils/dateUtils";
 import { useWindowWidth } from "../hooks/useWindowWidth";
 import CategoryThumb from "../components/CategoryThumb";
+import MyActivitySummary from "../components/MyActivitySummary";
+
 
 /* ===== 디자인 토큰: pages 안의 모든 파일 상단에 동일하게 들어가는 블록 (외부 파일 불필요) ===== */
 const T = {
@@ -512,15 +514,8 @@ function Home() {
                 </div>
               </div>
 
-              <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
-                <button type="button" onClick={() => navigate("/mypage")} style={menuBtn} {...hoverBg(T.cardBg, T.bg)}>
-                  <span>마이페이지</span>
-                  <span style={{ color: T.textLight }}>›</span>
-                </button>
-                <button type="button" onClick={() => navigate("/register")} style={menuBtn} {...hoverBg(T.cardBg, T.bg)}>
-                  <span>물품 등록</span>
-                  <span style={{ color: T.textLight }}>›</span>
-                </button>
+               <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
+                <MyActivitySummary items={items} currentUser={currentUser} />
                 <button
                   type="button"
                   onClick={handleLogout}
@@ -532,6 +527,7 @@ function Home() {
               </div>
             </div>
           )}
+
 
           <div style={{ ...cardStyle, fontSize: "13px", color: T.textMuted, lineHeight: "1.7" }}>
             <strong style={{ color: T.text, display: "block", marginBottom: "8px", fontSize: "13.5px" }}>이용 안내</strong>
