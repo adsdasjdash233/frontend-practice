@@ -1,5 +1,7 @@
 import { useState } from "react";
 import { useNavigate, Link } from "react-router-dom";
+import { GoogleLogin } from "@react-oauth/google";
+import { jwtDecode } from "jwt-decode";
 import { useWindowWidth } from "../hooks/useWindowWidth";
 
 /* ===== 디자인 토큰: pages 안의 모든 파일 상단에 동일하게 들어가는 블록 (외부 파일 불필요) ===== */
@@ -93,6 +95,42 @@ function Login({ setIsLoggedIn }) {
 
     // 홈으로 이동
     navigate("/");
+  };
+
+  const handleGoogleSuccess = (credentialResponse) => {
+    const decoded = jwtDecode(credentialResponse.credential);
+    console.log("구글 로그인 성공:", decoded);
+
+    const users = JSON.parse(localStorage.getItem("users")) || [];
+    const existingUser = users.find((user) => user.id === decoded.email);
+
+    // 1. 이미 가입된 구글 계정이면 바로 로그인 처리
+    if (existingUser) {
+      alert(`${decoded.name}님, 다시 오신 걸 환영합니다!`);
+      if (typeof setIsLoggedIn === "function") {
+        setIsLoggedIn(true);
+      }
+      localStorage.setItem("isLoggedIn", "true");
+      localStorage.setItem("currentUser", existingUser.id);
+      navigate("/");
+      return;
+    }
+
+    // 2. 처음 로그인한 신규 구글 계정이면 추가 정보 입력을 위해 /signup으로 이동
+    alert("처음 오셨네요! 추가 정보(성별, 거주지역)를 입력해 주세요.");
+    navigate("/signup", {
+      state: {
+        googleUser: {
+          email: decoded.email,
+          name: decoded.name,
+          picture: decoded.picture,
+        },
+      },
+    });
+  };
+
+  const handleGoogleError = () => {
+    alert("구글 로그인에 실패했습니다. 다시 시도해주세요.");
   };
 
   const inputStyle = {
@@ -208,6 +246,22 @@ function Login({ setIsLoggedIn }) {
           >
             로그인
           </button>
+
+          {/* 구분선 */}
+          <div style={{ display: "flex", alignItems: "center", gap: "10px", margin: "4px 0" }}>
+            <div style={{ flex: 1, height: "1px", backgroundColor: T.border }} />
+            <span style={{ fontSize: "12px", color: T.textLight }}>또는</span>
+            <div style={{ flex: 1, height: "1px", backgroundColor: T.border }} />
+          </div>
+
+          {/* 구글 소셜 로그인 버튼 */}
+          <div style={{ display: "flex", justifyContent: "center" }}>
+            <GoogleLogin
+              onSuccess={handleGoogleSuccess}
+              onError={handleGoogleError}
+              width="350"
+            />
+          </div>
 
           <div
             style={{

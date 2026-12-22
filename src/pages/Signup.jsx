@@ -1,5 +1,7 @@
 import { useState, useEffect } from "react";
-import { useNavigate, Link } from "react-router-dom";
+import { useNavigate, useLocation, Link } from "react-router-dom";
+import { GoogleLogin } from "@react-oauth/google";
+import { jwtDecode } from "jwt-decode";
 
 const T = {
   primary: "#0d9488",
@@ -44,27 +46,32 @@ const focusRing = {
   onBlur: (e) => { e.target.style.borderColor = T.border; e.target.style.boxShadow = "none"; },
 };
 
-function Signup() {
-  const [id, setId] = useState("");
+function Signup({ setIsLoggedIn }) {
+  const navigate = useNavigate();
+  const location = useLocation();
+
+  const [googleUser, setGoogleUser] = useState(location.state?.googleUser || null);
+  const isGoogleSignup = Boolean(googleUser);
+
+  const [id, setId] = useState(googleUser?.email || "");
   const [password, setPassword] = useState("");
-  const [email, setEmail] = useState("");
-  const [name, setName] = useState("");
+  const [email, setEmail] = useState(googleUser?.email || "");
+  const [name, setName] = useState(googleUser?.name || "");
+  const [nickname, setNickname] = useState(googleUser?.name || "");
   const [gender, setGender] = useState("남성");
   const [residence, setResidence] = useState("");
 
   // 이메일 인증 상태: "IDLE" | "SENT" | "VERIFIED" | "EXPIRED"
-  const [emailStatus, setEmailStatus] = useState("IDLE");
+  const [emailStatus, setEmailStatus] = useState(isGoogleSignup ? "VERIFIED" : "IDLE");
   const [authCode, setAuthCode] = useState("");
   const [issuedCode, setIssuedCode] = useState("");
   const [timeLeft, setTimeLeft] = useState(180);
   const [resendCooldown, setResendCooldown] = useState(0);
   const [emailNotice, setEmailNotice] = useState({ type: "", text: "" });
 
-  const navigate = useNavigate();
-
-  // 유효시간(TTL) 타이머: 0초 도달 시 만료(EXPIRED) 전환 및 기존 코드 무효화
+  // 유효시간(TTL) 타이머
   useEffect(() => {
-    if (emailStatus !== "SENT") return;
+    if (isGoogleSignup || emailStatus !== "SENT") return;
     const timer = setInterval(() => {
       setTimeLeft((prev) => {
         if (prev <= 1) {
@@ -81,16 +88,16 @@ function Signup() {
       });
     }, 1000);
     return () => clearInterval(timer);
-  }, [emailStatus]);
+  }, [emailStatus, isGoogleSignup]);
 
   // 재발송 쿨타임 타이머
   useEffect(() => {
-    if (resendCooldown <= 0) return;
+    if (isGoogleSignup || resendCooldown <= 0) return;
     const cd = setInterval(() => {
       setResendCooldown((prev) => (prev <= 1 ? 0 : prev - 1));
     }, 1000);
     return () => clearInterval(cd);
-  }, [resendCooldown]);
+  }, [resendCooldown, isGoogleSignup]);
 
   const formatTime = (sec) => {
     const m = String(Math.floor(sec / 60)).padStart(2, "0");
@@ -100,7 +107,40 @@ function Signup() {
 
   const isValidEmail = (v) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v.trim());
 
-  // 이메일 수정 시 진행 중/완료/만료 상태 전체 초기화
+  const handleGoogleSuccess = (credentialResponse) => {
+    const decoded = jwtDecode(credentialResponse.credential);
+    const users = JSON.parse(localStorage.getItem("users")) || [];
+    const existingUser = users.find(
+      (user) => user.id === decoded.email || user.email === decoded.email
+    );
+
+    if (existingUser) {
+      alert(`${existingUser.nickname || decoded.name}님, 이미 가입된 계정입니다. 바로 로그인합니다!`);
+      if (typeof setIsLoggedIn === "function") {
+        setIsLoggedIn(true);
+      }
+      localStorage.setItem("isLoggedIn", "true");
+      localStorage.setItem("currentUser", existingUser.id);
+      navigate("/");
+      return;
+    }
+
+    setGoogleUser({
+      email: decoded.email,
+      name: decoded.name,
+      picture: decoded.picture,
+    });
+    setId(decoded.email);
+    setEmail(decoded.email);
+    setName(decoded.name);
+    setNickname(decoded.name || "");
+    setEmailStatus("VERIFIED");
+  };
+
+  const handleGoogleError = () => {
+    alert("구글 연동에 실패했습니다. 다시 시도해주세요.");
+  };
+
   const handleEmailChange = (e) => {
     setEmail(e.target.value);
     if (emailStatus !== "IDLE") {
@@ -115,7 +155,6 @@ function Signup() {
     }
   };
 
-  // 인증번호 발송 및 재발송 처리
   const handleSendCode = () => {
     if (!isValidEmail(email)) {
       setEmailNotice({ type: "danger", text: "올바른 이메일 형식을 입력해주세요." });
@@ -145,7 +184,6 @@ function Signup() {
     });
   };
 
-  // 인증번호 확인 (만료 여부 우선 검증)
   const handleVerifyCode = () => {
     if (emailStatus === "EXPIRED" || timeLeft <= 0) {
       setEmailStatus("EXPIRED");
@@ -167,7 +205,6 @@ function Signup() {
     }
   };
 
-  // [테스트용] 3분 대기 없이 만료 직전(3초)으로 즉시 이동
   const handleSimulateExpire = () => {
     if (emailStatus !== "SENT") return;
     setTimeLeft(3);
@@ -181,6 +218,57 @@ function Signup() {
   const handleSignup = (e) => {
     e.preventDefault();
 
+    const users = JSON.parse(localStorage.getItem("users")) || [];
+    const trimmedNickname = nickname.trim();
+
+    if (!trimmedNickname) {
+      alert("닉네임을 입력해주세요.");
+      return;
+    }
+
+    if (users.some((user) => (user.nickname || "").trim() === trimmedNickname)) {
+      alert("이미 사용 중인 닉네임입니다. 다른 닉네임을 입력해주세요.");
+      return;
+    }
+
+    // 1. 구글 소셜 회원가입
+    if (isGoogleSignup) {
+      if (!residence.trim()) {
+        alert("거주지역을 입력해주세요.");
+        return;
+      }
+
+      if (users.some((user) => user.id === googleUser.email || user.email === googleUser.email)) {
+        alert("이미 가입된 구글 계정입니다. 로그인해주세요.");
+        navigate("/login");
+        return;
+      }
+
+      const newGoogleUser = {
+        id: googleUser.email,
+        email: googleUser.email,
+        emailVerified: true,
+        name: googleUser.name,
+        nickname: trimmedNickname,
+        picture: googleUser.picture,
+        gender,
+        residence: residence.trim(),
+        provider: "google",
+      };
+
+      localStorage.setItem("users", JSON.stringify([...users, newGoogleUser]));
+      localStorage.setItem("isLoggedIn", "true");
+      localStorage.setItem("currentUser", newGoogleUser.id);
+      if (typeof setIsLoggedIn === "function") {
+        setIsLoggedIn(true);
+      }
+
+      alert(`${trimmedNickname}님, 가입이 완료되었습니다!`);
+      navigate("/");
+      return;
+    }
+
+    // 2. 일반 회원가입
     if (!id || !password || !email || !name || !residence) {
       alert("모든 항목을 입력해주세요.");
       return;
@@ -190,8 +278,6 @@ function Signup() {
       alert("이메일 인증을 완료해주세요.");
       return;
     }
-
-    const users = JSON.parse(localStorage.getItem("users")) || [];
 
     if (users.some((user) => user.id === id)) {
       alert("이미 존재하는 아이디입니다.");
@@ -209,6 +295,7 @@ function Signup() {
       email: email.trim(),
       emailVerified: true,
       name,
+      nickname: trimmedNickname,
       gender,
       residence,
     };
@@ -235,7 +322,9 @@ function Signup() {
   const labelStyle = { fontSize: "12.5px", fontWeight: "600", color: T.text };
   const isSendDisabled = !isValidEmail(email) || resendCooldown > 0;
   const isVerifyDisabled = emailStatus === "EXPIRED" || authCode.trim().length !== 6;
-  const isSubmitDisabled = emailStatus !== "VERIFIED";
+  const isSubmitDisabled = isGoogleSignup
+    ? !residence.trim() || !nickname.trim()
+    : emailStatus !== "VERIFIED" || !nickname.trim();
 
   const getNoticeColor = () => {
     if (emailNotice.type === "danger") return T.danger;
@@ -289,196 +378,289 @@ function Signup() {
         </div>
 
         <h2 style={{ fontSize: "20px", fontWeight: "700", color: T.text, margin: "0 0 6px 0", textAlign: "center", letterSpacing: "-0.01em" }}>
-          Everrent 회원가입
+          {isGoogleSignup ? "Everrent 추가 정보 입력" : "Everrent 회원가입"}
         </h2>
-        <p style={{ fontSize: "13.5px", color: T.textMuted, margin: "0 0 26px 0", textAlign: "center" }}>
-          캠퍼스 물품 대여 서비스의 회원이 되어보세요.
+        <p style={{ fontSize: "13.5px", color: T.textMuted, margin: "0 0 24px 0", textAlign: "center" }}>
+          {isGoogleSignup
+            ? "구글 계정 연동이 완료되었습니다. 아래 정보만 입력해 주세요."
+            : "캠퍼스 물품 대여 서비스의 회원이 되어보세요."}
         </p>
 
+        {!isGoogleSignup && (
+          <div style={{ marginBottom: "20px" }}>
+            <div style={{ display: "flex", justifyContent: "center" }}>
+              <GoogleLogin
+                onSuccess={handleGoogleSuccess}
+                onError={handleGoogleError}
+                text="signup_with"
+                width="350"
+              />
+            </div>
+
+            <div style={{ display: "flex", alignItems: "center", gap: "10px", marginTop: "20px" }}>
+              <div style={{ flex: 1, height: "1px", backgroundColor: T.border }} />
+              <span style={{ fontSize: "12px", color: T.textLight, whiteSpace: "nowrap" }}>
+                또는 이메일로 직접 가입
+              </span>
+              <div style={{ flex: 1, height: "1px", backgroundColor: T.border }} />
+            </div>
+          </div>
+        )}
+
         <form onSubmit={handleSignup} style={{ display: "flex", flexDirection: "column", gap: "16px" }}>
-          <div style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
-            <label style={labelStyle}>아이디</label>
-            <input
-              type="text"
-              placeholder="사용할 아이디를 입력하세요"
-              value={id}
-              onChange={(e) => setId(e.target.value)}
-              style={inputStyle}
-              {...focusRing}
-              required
-            />
-          </div>
+          {isGoogleSignup && (
+            <div
+              style={{
+                display: "flex",
+                alignItems: "center",
+                gap: "12px",
+                padding: "12px 14px",
+                backgroundColor: T.primarySoft,
+                border: `1px solid ${T.primaryBorder}`,
+                borderRadius: T.radiusSm,
+              }}
+            >
+              {googleUser.picture && (
+                <img
+                  src={googleUser.picture}
+                  alt="구글 프로필"
+                  style={{ width: "40px", height: "40px", borderRadius: "50%", objectFit: "cover" }}
+                />
+              )}
+              <div style={{ display: "flex", flexDirection: "column", gap: "2px", minWidth: 0 }}>
+                <span style={{ fontSize: "14px", fontWeight: "600", color: T.text }}>
+                  {googleUser.name}
+                </span>
+                <span
+                  style={{
+                    fontSize: "12.5px",
+                    color: T.textMuted,
+                    overflow: "hidden",
+                    textOverflow: "ellipsis",
+                    whiteSpace: "nowrap",
+                  }}
+                >
+                  {googleUser.email}
+                </span>
+              </div>
+              <span
+                style={{
+                  marginLeft: "auto",
+                  fontSize: "11px",
+                  fontWeight: "600",
+                  color: T.success,
+                  backgroundColor: T.successLight,
+                  padding: "3px 8px",
+                  borderRadius: "999px",
+                  whiteSpace: "nowrap",
+                }}
+              >
+                Google 인증됨
+              </span>
+            </div>
+          )}
 
-          <div style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
-            <label style={labelStyle}>비밀번호</label>
-            <input
-              type="password"
-              placeholder="비밀번호를 입력하세요"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              style={inputStyle}
-              {...focusRing}
-              required
-            />
-          </div>
+          {!isGoogleSignup && (
+            <>
+              <div style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
+                <label style={labelStyle}>아이디</label>
+                <input
+                  type="text"
+                  placeholder="사용할 아이디를 입력하세요"
+                  value={id}
+                  onChange={(e) => setId(e.target.value)}
+                  style={inputStyle}
+                  {...focusRing}
+                  required
+                />
+              </div>
 
-          <div style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-              <label style={labelStyle}>이메일</label>
-              <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
-                {emailStatus === "SENT" && (
+              <div style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
+                <label style={labelStyle}>비밀번호</label>
+                <input
+                  type="password"
+                  placeholder="비밀번호를 입력하세요"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  style={inputStyle}
+                  {...focusRing}
+                  required
+                />
+              </div>
+
+              <div style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                  <label style={labelStyle}>이메일</label>
+                  <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
+                    {emailStatus === "SENT" && (
+                      <button
+                        type="button"
+                        onClick={handleSimulateExpire}
+                        style={{
+                          fontSize: "11px",
+                          fontWeight: "600",
+                          color: T.warning,
+                          backgroundColor: T.warningLight,
+                          border: "none",
+                          padding: "2px 7px",
+                          borderRadius: "999px",
+                          cursor: "pointer",
+                          fontFamily: T.font,
+                        }}
+                      >
+                        만료 테스트(3s)
+                      </button>
+                    )}
+                    {emailStatus === "EXPIRED" && (
+                      <span
+                        style={{
+                          fontSize: "11px",
+                          fontWeight: "600",
+                          color: T.danger,
+                          backgroundColor: T.dangerLight,
+                          padding: "2px 8px",
+                          borderRadius: "999px",
+                        }}
+                      >
+                        시간 만료
+                      </span>
+                    )}
+                    {emailStatus === "VERIFIED" && (
+                      <span
+                        style={{
+                          fontSize: "11px",
+                          fontWeight: "600",
+                          color: T.success,
+                          backgroundColor: T.successLight,
+                          padding: "2px 8px",
+                          borderRadius: "999px",
+                        }}
+                      >
+                        인증 완료
+                      </span>
+                    )}
+                  </div>
+                </div>
+
+                <div style={{ display: "flex", gap: "8px" }}>
+                  <input
+                    type="email"
+                    placeholder="이메일을 입력하세요"
+                    value={email}
+                    onChange={handleEmailChange}
+                    style={{ ...inputStyle, flex: 1 }}
+                    {...focusRing}
+                    required
+                  />
                   <button
                     type="button"
-                    onClick={handleSimulateExpire}
+                    onClick={handleSendCode}
+                    disabled={isSendDisabled}
                     style={{
-                      fontSize: "11px",
+                      padding: "0 14px",
+                      borderRadius: T.radiusSm,
+                      border: `1px solid ${isSendDisabled ? T.border : T.primary}`,
+                      backgroundColor: isSendDisabled ? T.surface : T.primarySoft,
+                      color: isSendDisabled ? T.textLight : T.primaryDark,
+                      fontSize: "12.5px",
                       fontWeight: "600",
-                      color: T.warning,
-                      backgroundColor: T.warningLight,
-                      border: "none",
-                      padding: "2px 7px",
-                      borderRadius: "999px",
-                      cursor: "pointer",
+                      cursor: isSendDisabled ? "not-allowed" : "pointer",
+                      whiteSpace: "nowrap",
                       fontFamily: T.font,
                     }}
                   >
-                    만료 테스트(3s)
+                    {emailStatus === "IDLE"
+                      ? "인증번호 발송"
+                      : resendCooldown > 0
+                      ? `재발송 (${resendCooldown}s)`
+                      : "재발송"}
                   </button>
-                )}
-                {emailStatus === "EXPIRED" && (
-                  <span
-                    style={{
-                      fontSize: "11px",
-                      fontWeight: "600",
-                      color: T.danger,
-                      backgroundColor: T.dangerLight,
-                      padding: "2px 8px",
-                      borderRadius: "999px",
-                    }}
-                  >
-                    시간 만료
-                  </span>
-                )}
-                {emailStatus === "VERIFIED" && (
-                  <span
-                    style={{
-                      fontSize: "11px",
-                      fontWeight: "600",
-                      color: T.success,
-                      backgroundColor: T.successLight,
-                      padding: "2px 8px",
-                      borderRadius: "999px",
-                    }}
-                  >
-                    인증 완료
-                  </span>
-                )}
-              </div>
-            </div>
-
-            <div style={{ display: "flex", gap: "8px" }}>
-              <input
-                type="email"
-                placeholder="이메일을 입력하세요"
-                value={email}
-                onChange={handleEmailChange}
-                style={{ ...inputStyle, flex: 1 }}
-                {...focusRing}
-                required
-              />
-              <button
-                type="button"
-                onClick={handleSendCode}
-                disabled={isSendDisabled}
-                style={{
-                  padding: "0 14px",
-                  borderRadius: T.radiusSm,
-                  border: `1px solid ${isSendDisabled ? T.border : T.primary}`,
-                  backgroundColor: isSendDisabled ? T.surface : T.primarySoft,
-                  color: isSendDisabled ? T.textLight : T.primaryDark,
-                  fontSize: "12.5px",
-                  fontWeight: "600",
-                  cursor: isSendDisabled ? "not-allowed" : "pointer",
-                  whiteSpace: "nowrap",
-                  fontFamily: T.font,
-                }}
-              >
-                {emailStatus === "IDLE"
-                  ? "인증번호 발송"
-                  : resendCooldown > 0
-                  ? `재발송 (${resendCooldown}s)`
-                  : "재발송"}
-              </button>
-            </div>
-
-            {(emailStatus === "SENT" || emailStatus === "EXPIRED") && (
-              <div style={{ display: "flex", gap: "8px", marginTop: "2px" }}>
-                <div style={{ position: "relative", flex: 1 }}>
-                  <input
-                    type="text"
-                    maxLength={6}
-                    placeholder={emailStatus === "EXPIRED" ? "만료됨 - 재발송 필요" : "인증번호 6자리"}
-                    value={authCode}
-                    disabled={emailStatus === "EXPIRED"}
-                    onChange={(e) => setAuthCode(e.target.value.replace(/\D/g, ""))}
-                    style={{
-                      ...inputStyle,
-                      paddingRight: "60px",
-                      borderColor: emailStatus === "EXPIRED" ? T.danger : T.border,
-                      backgroundColor: emailStatus === "EXPIRED" ? T.surface : T.cardBg,
-                    }}
-                    {...focusRing}
-                  />
-                  <span
-                    style={{
-                      position: "absolute",
-                      right: "12px",
-                      top: "50%",
-                      transform: "translateY(-50%)",
-                      fontSize: "12px",
-                      fontWeight: "600",
-                      color: emailStatus === "EXPIRED" || timeLeft <= 30 ? T.danger : T.primaryDark,
-                    }}
-                  >
-                    {emailStatus === "EXPIRED" ? "만료됨" : formatTime(timeLeft)}
-                  </span>
                 </div>
-                <button
-                  type="button"
-                  onClick={handleVerifyCode}
-                  disabled={isVerifyDisabled}
-                  style={{
-                    padding: "0 16px",
-                    borderRadius: T.radiusSm,
-                    border: "none",
-                    backgroundColor: isVerifyDisabled ? T.borderStrong : T.primary,
-                    color: "#fff",
-                    fontSize: "12.5px",
-                    fontWeight: "600",
-                    cursor: isVerifyDisabled ? "not-allowed" : "pointer",
-                    whiteSpace: "nowrap",
-                    fontFamily: T.font,
-                  }}
-                >
-                  인증 확인
-                </button>
+
+                {(emailStatus === "SENT" || emailStatus === "EXPIRED") && (
+                  <div style={{ display: "flex", gap: "8px", marginTop: "2px" }}>
+                    <div style={{ position: "relative", flex: 1 }}>
+                      <input
+                        type="text"
+                        maxLength={6}
+                        placeholder={emailStatus === "EXPIRED" ? "만료됨 - 재발송 필요" : "인증번호 6자리"}
+                        value={authCode}
+                        disabled={emailStatus === "EXPIRED"}
+                        onChange={(e) => setAuthCode(e.target.value.replace(/\D/g, ""))}
+                        style={{
+                          ...inputStyle,
+                          paddingRight: "60px",
+                          borderColor: emailStatus === "EXPIRED" ? T.danger : T.border,
+                          backgroundColor: emailStatus === "EXPIRED" ? T.surface : T.cardBg,
+                        }}
+                        {...focusRing}
+                      />
+                      <span
+                        style={{
+                          position: "absolute",
+                          right: "12px",
+                          top: "50%",
+                          transform: "translateY(-50%)",
+                          fontSize: "12px",
+                          fontWeight: "600",
+                          color: emailStatus === "EXPIRED" || timeLeft <= 30 ? T.danger : T.primaryDark,
+                        }}
+                      >
+                        {emailStatus === "EXPIRED" ? "만료됨" : formatTime(timeLeft)}
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={handleVerifyCode}
+                      disabled={isVerifyDisabled}
+                      style={{
+                        padding: "0 16px",
+                        borderRadius: T.radiusSm,
+                        border: "none",
+                        backgroundColor: isVerifyDisabled ? T.borderStrong : T.primary,
+                        color: "#fff",
+                        fontSize: "12.5px",
+                        fontWeight: "600",
+                        cursor: isVerifyDisabled ? "not-allowed" : "pointer",
+                        whiteSpace: "nowrap",
+                        fontFamily: T.font,
+                      }}
+                    >
+                      인증 확인
+                    </button>
+                  </div>
+                )}
+
+                {emailNotice.text && (
+                  <span style={{ fontSize: "12px", color: getNoticeColor(), lineHeight: "1.4" }}>
+                    {emailNotice.text}
+                  </span>
+                )}
               </div>
-            )}
 
-            {emailNotice.text && (
-              <span style={{ fontSize: "12px", color: getNoticeColor(), lineHeight: "1.4" }}>
-                {emailNotice.text}
-              </span>
-            )}
-          </div>
+              <div style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
+                <label style={labelStyle}>이름</label>
+                <input
+                  type="text"
+                  placeholder="이름을 입력하세요"
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  style={inputStyle}
+                  {...focusRing}
+                  required
+                />
+              </div>
+            </>
+          )}
 
+          {/* 공통 입력 항목: 닉네임, 성별, 거주지역 */}
           <div style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
-            <label style={labelStyle}>이름</label>
+            <label style={labelStyle}>닉네임</label>
             <input
               type="text"
-              placeholder="이름을 입력하세요"
-              value={name}
-              onChange={(e) => setName(e.target.value)}
+              placeholder="서비스에서 표시할 닉네임을 입력하세요"
+              value={nickname}
+              onChange={(e) => setNickname(e.target.value)}
               style={inputStyle}
               {...focusRing}
               required
@@ -549,7 +731,7 @@ function Signup() {
               transition: "background-color 0.15s",
             }}
           >
-            가입하기
+            {isGoogleSignup ? "가입 완료하고 시작하기" : "가입하기"}
           </button>
 
           <div

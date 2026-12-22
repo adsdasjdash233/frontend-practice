@@ -1,5 +1,7 @@
 import { useState, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
+import { GoogleLogin } from "@react-oauth/google";
+import { jwtDecode } from "jwt-decode";
 import { useWindowWidth } from "../hooks/useWindowWidth";
 
 /* ===== 디자인 토큰: pages 안의 모든 파일 상단에 동일하게 들어가는 블록 (외부 파일 불필요) ===== */
@@ -60,7 +62,12 @@ function MyPage({ setIsLoggedIn }) {
     name: "",
     gender: "남성",
     residence: "",
+    provider: "",
+    email: "",
+    picture: "",
   });
+
+  const isGoogleUser = userInfo.provider === "google";
 
   const [authPassword, setAuthPassword] = useState("");
   const [isUnlocked, setIsUnlocked] = useState(false);
@@ -96,16 +103,36 @@ function MyPage({ setIsLoggedIn }) {
     setMyRentalCount(allItems.filter((item) => item.renter === currentUser && item.status !== "AVAILABLE").length);
   }, [isLoggedIn, currentUser, navigate]);
 
+  // 일반 회원 본인 확인 (비밀번호)
   const handleUnlock = (e) => {
     e.preventDefault();
     if (authPassword === userInfo.password) {
       setIsUnlocked(true);
       setIsEditing(true);
       setEditForm({ ...userInfo, password: "" });
-      alert("인증되었습니다. 회원 정보를 수정할 수 있습니다.");
+      alert("인증되었습니다. 회원 정보를 수정하거나 탈퇴할 수 있습니다.");
     } else {
       alert("비밀번호가 일치하지 않습니다.");
     }
+  };
+
+  // 구글 소셜 회원 본인 확인 (구글 재인증)
+  const handleGoogleReauthSuccess = (credentialResponse) => {
+    const decoded = jwtDecode(credentialResponse.credential);
+    const targetEmail = userInfo.email || userInfo.id;
+
+    if (decoded.email === targetEmail) {
+      setIsUnlocked(true);
+      setIsEditing(true);
+      setEditForm({ ...userInfo, password: "" });
+      alert("구글 계정 재인증이 완료되었습니다. 회원 정보를 수정하거나 탈퇴할 수 있습니다.");
+    } else {
+      alert("현재 로그인된 구글 계정과 일치하지 않습니다. 같은 계정으로 인증해주세요.");
+    }
+  };
+
+  const handleGoogleReauthError = () => {
+    alert("구글 재인증에 실패했습니다. 다시 시도해주세요.");
   };
 
   const handleChange = (e) => {
@@ -118,7 +145,7 @@ function MyPage({ setIsLoggedIn }) {
 
     const updatedUser = {
       ...userInfo,
-      password: editForm.password || userInfo.password,
+      ...(isGoogleUser ? {} : { password: editForm.password || userInfo.password }),
       name: editForm.name.trim(),
       gender: editForm.gender,
       residence: editForm.residence.trim(),
@@ -141,6 +168,25 @@ function MyPage({ setIsLoggedIn }) {
     if (setIsLoggedIn) setIsLoggedIn(false);
     alert("로그아웃 되었습니다.");
     navigate("/login");
+  };
+
+  // 회원 탈퇴 처리
+  const handleDeleteAccount = () => {
+    const confirmed = window.confirm(
+      "정말로 탈퇴하시겠습니까?\n탈퇴 시 회원 정보는 즉시 삭제되며 복구할 수 없습니다."
+    );
+    if (!confirmed) return;
+
+    const users = JSON.parse(localStorage.getItem("users")) || [];
+    const remainingUsers = users.filter((user) => user.id !== currentUser);
+    localStorage.setItem("users", JSON.stringify(remainingUsers));
+
+    localStorage.removeItem("isLoggedIn");
+    localStorage.removeItem("currentUser");
+    if (setIsLoggedIn) setIsLoggedIn(false);
+
+    alert("회원 탈퇴가 완료되었습니다. 이용해주셔서 감사합니다.");
+    navigate("/");
   };
 
   /* ---------- 공용 스타일 ---------- */
@@ -198,7 +244,7 @@ function MyPage({ setIsLoggedIn }) {
 
   const infoRows = [
     ["아이디", userInfo.id],
-    ["비밀번호", "••••••••"],
+    isGoogleUser ? ["로그인 방식", "Google 계정"] : ["비밀번호", "••••••••"],
     ["이름", userInfo.name || "미입력"],
     ["성별", userInfo.gender || "미입력"],
     ["거주지역", userInfo.residence || "미입력"],
@@ -238,13 +284,22 @@ function MyPage({ setIsLoggedIn }) {
             gap: "12px",
           }}
         >
-          <div>
-            <h2 style={{ fontSize: "18px", fontWeight: "700", color: T.text, margin: "0 0 4px 0", letterSpacing: "-0.01em" }}>
-              마이페이지
-            </h2>
-            <p style={{ fontSize: "13.5px", color: T.textMuted, margin: 0, lineHeight: "1.5" }}>
-              회원 정보를 관리하고 나의 대여 활동 내역을 확인합니다.
-            </p>
+          <div style={{ display: "flex", alignItems: "center", gap: "12px" }}>
+            {isGoogleUser && userInfo.picture && (
+              <img
+                src={userInfo.picture}
+                alt="프로필"
+                style={{ width: "42px", height: "42px", borderRadius: "50%", objectFit: "cover", border: `1px solid ${T.border}` }}
+              />
+            )}
+            <div>
+              <h2 style={{ fontSize: "18px", fontWeight: "700", color: T.text, margin: "0 0 4px 0", letterSpacing: "-0.01em" }}>
+                마이페이지
+              </h2>
+              <p style={{ fontSize: "13.5px", color: T.textMuted, margin: 0, lineHeight: "1.5" }}>
+                회원 정보를 관리하고 나의 대여 활동 내역을 확인합니다.
+              </p>
+            </div>
           </div>
           <button
             type="button"
@@ -274,22 +329,40 @@ function MyPage({ setIsLoggedIn }) {
             {!isUnlocked ? (
               <div style={cardStyle}>
                 <h3 style={{ ...cardTitle, margin: "0 0 6px 0" }}>회원 정보 보안 인증</h3>
-                <p style={{ fontSize: "13px", color: T.textMuted, margin: "0 0 16px 0", lineHeight: "1.6" }}>
-                  정보를 확인하거나 수정하려면 비밀번호를 한 번 더 입력해주세요.
-                </p>
-                <form onSubmit={handleUnlock} style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
-                  <input
-                    type="password"
-                    placeholder="현재 비밀번호 입력"
-                    value={authPassword}
-                    onChange={(e) => setAuthPassword(e.target.value)}
-                    style={inputStyle}
-                    {...focusRing}
-                  />
-                  <button type="submit" style={primaryBtn} {...hoverBg(T.primary, T.primaryDark)}>
-                    비밀번호 확인
-                  </button>
-                </form>
+                {isGoogleUser ? (
+                  <>
+                    <p style={{ fontSize: "13px", color: T.textMuted, margin: "0 0 16px 0", lineHeight: "1.6" }}>
+                      구글 소셜 계정은 비밀번호 대신 같은 Google 계정으로 다시 인증해 정보를 수정하거나 탈퇴합니다.
+                    </p>
+                    <div style={{ display: "flex", justifyContent: "center" }}>
+                      <GoogleLogin
+                        onSuccess={handleGoogleReauthSuccess}
+                        onError={handleGoogleReauthError}
+                        text="continue_with"
+                        width="320"
+                      />
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    <p style={{ fontSize: "13px", color: T.textMuted, margin: "0 0 16px 0", lineHeight: "1.6" }}>
+                      정보를 수정하거나 탈퇴하려면 비밀번호를 한 번 더 입력해주세요.
+                    </p>
+                    <form onSubmit={handleUnlock} style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
+                      <input
+                        type="password"
+                        placeholder="현재 비밀번호 입력"
+                        value={authPassword}
+                        onChange={(e) => setAuthPassword(e.target.value)}
+                        style={inputStyle}
+                        {...focusRing}
+                      />
+                      <button type="submit" style={primaryBtn} {...hoverBg(T.primary, T.primaryDark)}>
+                        비밀번호 확인
+                      </button>
+                    </form>
+                  </>
+                )}
               </div>
             ) : (
               <div style={{ ...cardStyle, borderColor: T.primaryBorder }}>
@@ -305,7 +378,7 @@ function MyPage({ setIsLoggedIn }) {
                     fontWeight: "500",
                   }}
                 >
-                  본인 확인이 완료되었습니다. 정보를 수정할 수 있습니다.
+                  본인 확인이 완료되었습니다. 정보를 수정하거나 탈퇴할 수 있습니다.
                 </div>
 
                 <form onSubmit={handleSave} style={{ display: "flex", flexDirection: "column", gap: "16px" }}>
@@ -319,18 +392,20 @@ function MyPage({ setIsLoggedIn }) {
                     />
                   </div>
 
-                  <div style={fieldWrap}>
-                    <label style={labelStyle}>새 비밀번호</label>
-                    <input
-                      type="password"
-                      name="password"
-                      placeholder="변경할 비밀번호 (미입력시 유지)"
-                      value={editForm.password}
-                      onChange={handleChange}
-                      style={inputStyle}
-                      {...focusRing}
-                    />
-                  </div>
+                  {!isGoogleUser && (
+                    <div style={fieldWrap}>
+                      <label style={labelStyle}>새 비밀번호</label>
+                      <input
+                        type="password"
+                        name="password"
+                        placeholder="변경할 비밀번호 (미입력시 유지)"
+                        value={editForm.password}
+                        onChange={handleChange}
+                        style={inputStyle}
+                        {...focusRing}
+                      />
+                    </div>
+                  )}
 
                   <div style={fieldWrap}>
                     <label style={labelStyle}>이름</label>
@@ -388,6 +463,45 @@ function MyPage({ setIsLoggedIn }) {
                     </button>
                   </div>
                 </form>
+
+                {/* 회원 탈퇴 영역 */}
+                <div
+                  style={{
+                    marginTop: "24px",
+                    paddingTop: "18px",
+                    borderTop: `1px solid ${T.border}`,
+                    display: "flex",
+                    justifyContent: "space-between",
+                    alignItems: "center",
+                    gap: "12px",
+                  }}
+                >
+                  <div>
+                    <div style={{ fontSize: "13px", fontWeight: "600", color: T.text }}>회원 탈퇴</div>
+                    <div style={{ fontSize: "12px", color: T.textMuted, marginTop: "2px" }}>
+                      탈퇴 시 계정 정보는 즉시 삭제됩니다.
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleDeleteAccount}
+                    {...hoverBg(T.cardBg, T.dangerLight)}
+                    style={{
+                      padding: "8px 14px",
+                      backgroundColor: T.cardBg,
+                      color: T.danger,
+                      border: `1px solid ${T.dangerLight}`,
+                      borderRadius: T.radiusXs,
+                      fontSize: "12.5px",
+                      fontWeight: "600",
+                      cursor: "pointer",
+                      whiteSpace: "nowrap",
+                      transition: "background-color 0.15s",
+                    }}
+                  >
+                    회원 탈퇴
+                  </button>
+                </div>
               </div>
             )}
 

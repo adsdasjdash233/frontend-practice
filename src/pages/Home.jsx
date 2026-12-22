@@ -60,13 +60,16 @@ function Home() {
   const isLoggedIn = localStorage.getItem("isLoggedIn") === "true";
   const currentUser = localStorage.getItem("currentUser");
 
+  const [users, setUsers] = useState([]);
   const [items, setItems] = useState([]);
   const [searchTerm, setSearchTerm] = useState("");
   const [selectedCategory, setSelectedCategory] = useState("전체");
   const [selectedItem, setSelectedItem] = useState(null);
 
   useEffect(() => {
+    const savedUsers = JSON.parse(localStorage.getItem("users")) || [];
     const savedItems = JSON.parse(localStorage.getItem("items")) || [];
+    setUsers(savedUsers);
     setItems(savedItems);
   }, []);
 
@@ -80,6 +83,16 @@ function Home() {
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [selectedItem]);
+
+  // 내부 식별자(id)로 표시명(닉네임 -> 이름 -> 아이디) 조회
+  const getDisplayName = (userId) => {
+    if (!userId) return "알 수 없음";
+    const found = users.find((u) => u.id === userId);
+    return found?.nickname || found?.name || userId;
+  };
+
+  const currentUserObj = users.find((u) => u.id === currentUser) || null;
+  const currentDisplayName = currentUserObj?.nickname || currentUserObj?.name || currentUser || "사용자";
 
   const availableItems = items.filter((item) => item.status === "AVAILABLE");
 
@@ -407,7 +420,7 @@ function Home() {
                       }}
                     >
                       <span style={{ fontSize: "12.5px", color: T.textMuted }}>
-                        등록자 <strong style={{ color: T.text, fontWeight: "600" }}>{item.owner}</strong>
+                        등록자 <strong style={{ color: T.text, fontWeight: "600" }}>{getDisplayName(item.owner)}</strong>
                       </span>
                       {item.owner !== currentUser ? (
                         <button
@@ -489,32 +502,47 @@ function Home() {
                   paddingBottom: "16px",
                 }}
               >
-                <div
-                  style={{
-                    width: "42px",
-                    height: "42px",
-                    borderRadius: "50%",
-                    backgroundColor: T.primarySoft,
-                    border: `1px solid ${T.primaryBorder}`,
-                    color: T.primaryDark,
-                    display: "flex",
-                    alignItems: "center",
-                    justifyContent: "center",
-                    fontWeight: "700",
-                    fontSize: "16px",
-                    flexShrink: 0,
-                  }}
-                >
-                  {currentUser ? currentUser.substring(0, 1).toUpperCase() : "U"}
-                </div>
+                {currentUserObj?.picture ? (
+                  <img
+                    src={currentUserObj.picture}
+                    alt="프로필"
+                    style={{
+                      width: "42px",
+                      height: "42px",
+                      borderRadius: "50%",
+                      objectFit: "cover",
+                      border: `1px solid ${T.border}`,
+                      flexShrink: 0,
+                    }}
+                  />
+                ) : (
+                  <div
+                    style={{
+                      width: "42px",
+                      height: "42px",
+                      borderRadius: "50%",
+                      backgroundColor: T.primarySoft,
+                      border: `1px solid ${T.primaryBorder}`,
+                      color: T.primaryDark,
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      fontWeight: "700",
+                      fontSize: "16px",
+                      flexShrink: 0,
+                    }}
+                  >
+                    {currentDisplayName.substring(0, 1).toUpperCase()}
+                  </div>
+                )}
                 <div style={{ minWidth: 0 }}>
-                  <strong style={{ fontSize: "15px", color: T.text }}>{currentUser}</strong>
+                  <strong style={{ fontSize: "15px", color: T.text }}>{currentDisplayName}</strong>
                   <span style={{ fontSize: "13px", color: T.textMuted }}> 님</span>
                   <div style={{ fontSize: "12px", color: T.textLight, marginTop: "2px" }}>오늘도 필요한 물품을 찾아보세요</div>
                 </div>
               </div>
 
-               <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
+              <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
                 <MyActivitySummary items={items} currentUser={currentUser} />
                 <button
                   type="button"
@@ -605,7 +633,7 @@ function Home() {
                 {selectedItem.title}
               </h3>
               <div style={{ fontSize: "12.5px", color: T.textLight, display: "flex", flexWrap: "wrap", gap: "8px", marginBottom: "16px" }}>
-                <span>등록자 {selectedItem.owner}</span>
+                <span>등록자 {getDisplayName(selectedItem.owner)}</span>
                 <span>·</span>
                 <span>등록일 {formatDate(selectedItem.createdAt)}</span>
                 <span>·</span>
