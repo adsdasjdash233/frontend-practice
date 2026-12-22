@@ -3,44 +3,88 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Everrent 개인정보처리방침</title>
+  <title>Everrent Privacy Policy | 개인정보처리방침</title>
   <style>
-    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; line-height: 1.65; max-width: 760px; margin: 40px auto; padding: 0 20px; color: #222; }
+    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; line-height: 1.7; max-width: 820px; margin: 40px auto; padding: 0 20px; color: #222; }
     h1 { font-size: 1.6rem; border-bottom: 2px solid #111; padding-bottom: 10px; }
-    h2 { font-size: 1.15rem; margin-top: 28px; }
+    h2 { font-size: 1.15rem; margin-top: 26px; }
     p, li { font-size: 0.95rem; }
-    .meta { color: #666; font-size: 0.9rem; }
+    .meta { color: #555; font-size: 0.9rem; }
+    hr { margin: 40px 0; border: 0; border-top: 1px solid #ddd; }
   </style>
 </head>
 <body>
   <h1>Everrent 개인정보처리방침</h1>
-  <p class="meta">시행일: 2026년 12월 22일</p>
+  <p class="meta">시행일: 2026년 12월 22일 | 서비스 URL: https://everrent.vercel.app</p>
 
-  <p>Everrent(이하 "서비스")는 캡스톤 디자인 시연 및 테스트를 목적으로 제공되는 캠퍼스 물품 대여 웹 애플리케이션입니다. 본 방침은 Google 로그인(OAuth 2.0)을 통해 수집되는 최소한의 개인정보 처리 기준을 안내합니다.</p>
+  <p>Everrent(이하 "서비스")는 캡스톤 디자인 시연 및 캠퍼스 물품 대여 기능 테스트를 목적으로 제공되는 웹 애플리케이션입니다. 본 방침은 Google OAuth 2.0 로그인 및 서비스 이용 과정에서 수집·이용·저장·파기되는 개인정보에 관한 기준을 안내합니다.</p>
 
-  <h2>1. 수집하는 개인정보 항목</h2>
+  <h2>1. 수집하는 정보</h2>
   <ul>
-    <li>Google 로그인(OAuth 2.0) 기본 정보: 이름, 이메일 주소, 프로필 이미지 URL</li>
-    <li>서비스 이용 시 사용자가 직접 입력하는 정보: 닉네임, 대여/등록 게시글 정보</li>
+    <li><strong>Google 계정 기본 정보:</strong> 이름(표시 이름), 이메일 주소, 프로필 이미지 URL (OAuth 2.0 기본 범위 <code>openid</code>, <code>email</code>, <code>profile</code>)</li>
+    <li><strong>서비스 이용 정보:</strong> 사용자가 직접 설정한 닉네임, 물품 등록 및 대여 게시글 정보</li>
   </ul>
 
-  <h2>2. 개인정보의 수집 및 이용 목적</h2>
+  <h2>2. 정보의 이용 목적</h2>
   <ul>
-    <li>회원 식별, 로그인 상태 유지 및 마이페이지 표시</li>
-    <li>캠퍼스 물품 대여 서비스 기능 시연 및 테스트</li>
+    <li>이용자 식별, 로그인 상태 유지 및 마이페이지 프로필 표시</li>
+    <li>캠퍼스 물품 대여 게시글 작성 및 관리 기능 제공</li>
+    <li>서비스 시연 및 기능 테스트</li>
   </ul>
 
-  <h2>3. 개인정보의 보관 및 파기</h2>
-  <p>본 서비스는 시연·테스트 목적의 프로토타입으로, 로그인 정보와 일부 이용 데이터는 사용자의 브라우저(<code>localStorage</code>)를 중심으로 처리됩니다. 사용자가 로그아웃하거나 회원 탈퇴 기능을 이용하거나 브라우저 저장 데이터를 삭제하면 관련 정보는 즉시 파기됩니다.</p>
+  <h2>3. 정보의 저장, 보관 기간 및 파기</h2>
+  <p>본 서비스는 시연·테스트 목적의 프로토타입으로, 로그인 정보와 일부 서비스 데이터는 사용자의 브라우저 저장소(<code>localStorage</code>)에 저장됩니다. 별도의 외부 상용 데이터베이스로 Google 사용자 데이터를 판매하거나 장기 보관하지 않습니다. 사용자가 로그아웃하거나 마이페이지에서 회원 탈퇴를 진행하거나 브라우저 데이터를 삭제하면 관련 정보는 즉시 파기됩니다.</p>
 
-  <h2>4. 제3자 제공 및 처리 위탁</h2>
-  <p>서비스는 수집한 개인정보를 외부에 판매하거나 제3자에게 제공하지 않습니다. 단, 로그인 인증 처리를 위해 Google LLC의 OAuth 2.0 인증 서비스를 이용합니다.</p>
+  <h2>4. 제3자 공유 및 전송</h2>
+  <p>서비스는 수집한 Google 사용자 데이터를 제3자에게 판매, 임대 또는 공유하지 않으며 광고 목적으로 사용하지 않습니다. 다만, 로그인 인증을 처리하기 위해 Google LLC의 OAuth 2.0 인증 서비스를 이용합니다.</p>
 
-  <h2>5. 이용자의 권리</h2>
-  <p>이용자는 언제든지 마이페이지에서 개인정보 조회, 수정 및 회원 탈퇴를 진행할 수 있으며, Google 계정 설정에서 앱 액세스 권한을 철회할 수 있습니다.</p>
+  <h2>5. Google API 서비스 사용자 데이터 정책 준수</h2>
+  <p>Everrent의 Google API로부터 수신한 정보 사용 및 전송은 제한적 사용(Limited Use) 요구사항을 포함하여 Google API 서비스 사용자 데이터 정책을 준수합니다.</p>
 
-  <h2>6. 문의처</h2>
-  <p>개인정보 처리와 관련한 문의는 아래 지원 이메일로 연락해 주세요.</p>
+  <h2>6. 데이터 보호 및 보안 조치</h2>
+  <p>서비스는 모든 웹 통신을 HTTPS(TLS)로 암호화하여 처리하며, 최소한의 필수 권한(<code>email</code>, <code>profile</code>, <code>openid</code>)만 요청합니다.</p>
+
+  <h2>7. 이용자의 권리 및 권한 철회</h2>
+  <p>이용자는 언제든지 마이페이지에서 닉네임 수정, 로그아웃, 회원 탈퇴를 진행할 수 있으며, <a href="https://myaccount.google.com/permissions">Google 계정 보안 설정</a>에서 Everrent의 액세스 권한을 철회할 수 있습니다.</p>
+
+  <h2>8. 문의처</h2>
   <p>이메일: <a href="mailto:everrent@googlegroups.com">everrent@googlegroups.com</a></p>
+
+  <hr />
+
+  <h1>Everrent Privacy Policy</h1>
+  <p class="meta">Effective Date: December 22, 2026 | Website: https://everrent.vercel.app</p>
+
+  <p>Everrent ("we", "our", or "the Service") is a campus item rental web application created for capstone design demonstration and testing. This Privacy Policy explains how we access, use, store, share, and protect user data obtained through Google OAuth 2.0.</p>
+
+  <h2>1. Information We Collect</h2>
+  <ul>
+    <li><strong>Google Account Information:</strong> Name, email address, and profile picture URL via Google OAuth 2.0 basic scopes (<code>openid</code>, <code>email</code>, <code>profile</code>).</li>
+    <li><strong>User-Provided Content:</strong> Nickname and item rental listing details voluntarily entered by the user.</li>
+  </ul>
+
+  <h2>2. How We Use Information</h2>
+  <ul>
+    <li>To authenticate users, maintain login sessions, and display profile information on the MyPage screen.</li>
+    <li>To provide core campus item rental demonstration features such as creating and managing listings.</li>
+  </ul>
+
+  <h2>3. Data Storage, Retention, and Deletion</h2>
+  <p>This Service operates as a demonstration prototype and primarily stores login session data and listing data locally in the user's browser (<code>localStorage</code>). We do not sell Google user data. Data is retained only while the user keeps it in the browser and is immediately deleted upon logout, account withdrawal, or clearing browser storage.</p>
+
+  <h2>4. Data Sharing and Transfer</h2>
+  <p>We do not sell, rent, trade, or transfer Google user data to third parties, and we do not use Google user data for advertising purposes. Authentication is handled solely through Google LLC's OAuth 2.0 service.</p>
+
+  <h2>5. Compliance with Google API Services User Data Policy</h2>
+  <p>Everrent's use and transfer to any other app of information received from Google APIs will adhere to the Google API Services User Data Policy, including the Limited Use requirements.</p>
+
+  <h2>6. Data Security</h2>
+  <p>All communication with the Service is encrypted over HTTPS (TLS), and we request only the minimum scopes necessary to identify the user.</p>
+
+  <h2>7. User Rights and Revoking Access</h2>
+  <p>Users may update their nickname, log out, or delete their account data at any time from the Service's MyPage. Users can also revoke Everrent's access at any time via <a href="https://myaccount.google.com/permissions">Google Account Permissions</a>.</p>
+
+  <h2>8. Contact</h2>
+  <p>Email: <a href="mailto:everrent@googlegroups.com">everrent@googlegroups.com</a></p>
 </body>
 </html>
