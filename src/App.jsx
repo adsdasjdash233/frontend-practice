@@ -12,55 +12,77 @@ function KakaoCallback({ setIsLoggedIn }) {
   const navigate = useNavigate();
 
   useEffect(() => {
-    const params = new URLSearchParams(window.location.search);
-    const error = params.get("error");
-    if (error) {
-      alert(`카카오 로그인 오류: ${params.get("error_description") || error}`);
-      navigate("/login", { replace: true });
-      return;
-    }
+    const run = async () => {
+      const params = new URLSearchParams(window.location.search);
+      const error = params.get("error");
+      if (error) {
+        alert(`카카오 로그인 오류: ${params.get("error_description") || error}`);
+        navigate("/login", { replace: true });
+        return;
+      }
 
-    const code = params.get("code");
-    if (!code) {
-      navigate("/login", { replace: true });
-      return;
-    }
+      const code = params.get("code");
+      if (!code) {
+        navigate("/login", { replace: true });
+        return;
+      }
 
-    let state = {};
-    try {
-      state = JSON.parse(params.get("state") || "{}");
-    } catch {
-      state = {};
-    }
+      let state = {};
+      try {
+        state = JSON.parse(params.get("state") || "{}");
+      } catch {
+        state = {};
+      }
 
-    // 프론트 단독(백엔드 토큰 교환 없음) 구조라 인가코드 수신 확인 후 기존 회원/가입 흐름으로 연결
-    const pendingKey = `kakao_code_${code.slice(0, 12)}`;
-    const users = JSON.parse(localStorage.getItem("users")) || [];
-    const existingKakaoUser = users.find((u) => u.provider === "kakao");
+      try {
+        const res = await fetch("/api/auth/kakao", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            code,
+            redirectUri: `${window.location.origin}/auth/kakao/callback`,
+          }),
+        });
 
-    if (existingKakaoUser) {
-      if (typeof setIsLoggedIn === "function") setIsLoggedIn(true);
-      localStorage.setItem("isLoggedIn", "true");
-      localStorage.setItem("currentUser", existingKakaoUser.id);
-      navigate("/", { replace: true });
-      return;
-    }
+        const data = await res.json();
+        if (!res.ok || !data.id) {
+          throw new Error(data.error || "카카오 정보 조회 실패");
+        }
 
-    const fallbackId = `kakao_${pendingKey}`;
-    navigate("/signup", {
-      replace: true,
-      state: {
-        socialUser: {
-          provider: "kakao",
-          id: fallbackId,
-          email: "",
-          name: "카카오 사용자",
-          picture: "",
-        },
-        kakaoAuthCode: code,
-        from: state.from || "/login",
-      },
-    });
+        const users = JSON.parse(localStorage.getItem("users")) || [];
+        const existingUser = users.find((u) => u.id === data.id);
+
+        if (existingUser) {
+          alert(`${existingUser.nickname || data.name}님, 다시 오신 걸 환영합니다!`);
+          if (typeof setIsLoggedIn === "function") setIsLoggedIn(true);
+          localStorage.setItem("isLoggedIn", "true");
+          localStorage.setItem("currentUser", existingUser.id);
+          navigate("/", { replace: true });
+          return;
+        }
+
+        alert("처음 오셨네요! 추가 정보(성별, 거주지역)를 입력해 주세요.");
+        navigate("/signup", {
+          replace: true,
+          state: {
+            socialUser: {
+              provider: "kakao",
+              id: data.id,
+              email: data.email || "",
+              name: data.name || "카카오 사용자",
+              picture: data.picture || "",
+            },
+            from: state.from || "/login",
+          },
+        });
+      } catch (err) {
+        console.error(err);
+        alert(err.message || "카카오 로그인 처리 중 오류가 발생했습니다.");
+        navigate("/login", { replace: true });
+      }
+    };
+
+    run();
   }, [navigate, setIsLoggedIn]);
 
   return (
