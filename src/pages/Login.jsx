@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useNavigate, Link } from "react-router-dom";
 import { GoogleLogin } from "@react-oauth/google";
 import { jwtDecode } from "jwt-decode";
@@ -48,11 +48,92 @@ const focusRing = {
   onBlur: (e) => { e.target.style.borderColor = T.border; e.target.style.boxShadow = "none"; },
 };
 
+const KAKAO_SDK_URL = "https://t1.kakaocdn.net/kakao_js_sdk/2.7.2/kakao.min.js";
+
+function ensureKakaoSdk() {
+  return new Promise((resolve, reject) => {
+    const jsKey = import.meta.env.VITE_KAKAO_JS_KEY;
+    if (!jsKey) {
+      reject(new Error("VITE_KAKAO_JS_KEY 환경변수가 없습니다."));
+      return;
+    }
+
+    const init = () => {
+      if (!window.Kakao) {
+        reject(new Error("Kakao SDK를 불러오지 못했습니다."));
+        return;
+      }
+      if (!window.Kakao.isInitialized()) {
+        window.Kakao.init(jsKey);
+      }
+      resolve(window.Kakao);
+    };
+
+    if (window.Kakao) {
+      init();
+      return;
+    }
+
+    const existing = document.querySelector(`script[src="${KAKAO_SDK_URL}"]`);
+    if (existing) {
+      existing.addEventListener("load", init, { once: true });
+      existing.addEventListener("error", () => reject(new Error("Kakao SDK 로드 실패")), { once: true });
+      return;
+    }
+
+    const script = document.createElement("script");
+    script.src = KAKAO_SDK_URL;
+    script.async = true;
+    script.crossOrigin = "anonymous";
+    script.onload = init;
+    script.onerror = () => reject(new Error("Kakao SDK 로드 실패"));
+    document.head.appendChild(script);
+  });
+}
+
 function Login({ setIsLoggedIn }) {
   const [id, setId] = useState("");
   const [password, setPassword] = useState("");
+  const [kakaoLoading, setKakaoLoading] = useState(false);
   const navigate = useNavigate();
   const { isMobile } = useWindowWidth();
+
+  useEffect(() => {
+    ensureKakaoSdk().catch(() => {});
+  }, []);
+
+  const finishSocialLogin = (providerUser, providerLabel) => {
+    const users = JSON.parse(localStorage.getItem("users")) || [];
+    const existingUser = users.find((user) => user.id === providerUser.id);
+
+    if (existingUser) {
+      alert(`${providerUser.name}님, 다시 오신 걸 환영합니다!`);
+      if (typeof setIsLoggedIn === "function") {
+        setIsLoggedIn(true);
+      }
+      localStorage.setItem("isLoggedIn", "true");
+      localStorage.setItem("currentUser", existingUser.id);
+      navigate("/");
+      return;
+    }
+
+    alert("처음 오셨네요! 추가 정보(성별, 거주지역)를 입력해 주세요.");
+    navigate("/signup", {
+      state: {
+        googleUser: {
+          email: providerUser.id,
+          name: providerUser.name,
+          picture: providerUser.picture,
+        },
+        socialUser: {
+          provider: providerLabel,
+          id: providerUser.id,
+          name: providerUser.name,
+          picture: providerUser.picture,
+        },
+      },
+    });
+  };
 
   const handleLogin = (e) => {
     e.preventDefault();
@@ -63,7 +144,6 @@ function Login({ setIsLoggedIn }) {
       return;
     }
 
-    // 가입된 전체 회원 목록 조회
     const users = JSON.parse(localStorage.getItem("users")) || [];
 
     if (users.length === 0) {
@@ -71,7 +151,6 @@ function Login({ setIsLoggedIn }) {
       return;
     }
 
-    // 1. 아이디 존재 여부 확인
     const foundUser = users.find((user) => user.id === trimmedId);
 
     if (!foundUser) {
@@ -79,13 +158,11 @@ function Login({ setIsLoggedIn }) {
       return;
     }
 
-    // 2. 아이디는 존재하지만 비밀번호가 틀린 경우
     if (foundUser.password !== password) {
       alert("비밀번호가 일치하지 않습니다.");
       return;
     }
 
-    // 3. 로그인 성공
     alert("로그인 성공!");
     if (typeof setIsLoggedIn === "function") {
       setIsLoggedIn(true);
@@ -93,7 +170,6 @@ function Login({ setIsLoggedIn }) {
     localStorage.setItem("isLoggedIn", "true");
     localStorage.setItem("currentUser", foundUser.id);
 
-    // 홈으로 이동
     navigate("/");
   };
 
@@ -101,36 +177,61 @@ function Login({ setIsLoggedIn }) {
     const decoded = jwtDecode(credentialResponse.credential);
     console.log("구글 로그인 성공:", decoded);
 
-    const users = JSON.parse(localStorage.getItem("users")) || [];
-    const existingUser = users.find((user) => user.id === decoded.email);
-
-    // 1. 이미 가입된 구글 계정이면 바로 로그인 처리
-    if (existingUser) {
-      alert(`${decoded.name}님, 다시 오신 걸 환영합니다!`);
-      if (typeof setIsLoggedIn === "function") {
-        setIsLoggedIn(true);
-      }
-      localStorage.setItem("isLoggedIn", "true");
-      localStorage.setItem("currentUser", existingUser.id);
-      navigate("/");
-      return;
-    }
-
-    // 2. 처음 로그인한 신규 구글 계정이면 추가 정보 입력을 위해 /signup으로 이동
-    alert("처음 오셨네요! 추가 정보(성별, 거주지역)를 입력해 주세요.");
-    navigate("/signup", {
-      state: {
-        googleUser: {
-          email: decoded.email,
-          name: decoded.name,
-          picture: decoded.picture,
-        },
+    finishSocialLogin(
+      {
+        id: decoded.email,
+        name: decoded.name,
+        picture: decoded.picture,
       },
-    });
+      "google"
+    );
   };
 
   const handleGoogleError = () => {
     alert("구글 로그인에 실패했습니다. 다시 시도해주세요.");
+  };
+
+  const handleKakaoLogin = async () => {
+    try {
+      setKakaoLoading(true);
+      const Kakao = await ensureKakaoSdk();
+
+      Kakao.Auth.login({
+        scope: "profile_nickname,profile_image",
+        success: () => {
+          Kakao.API.request({
+            url: "/v2/user/me",
+            success: (res) => {
+              const kakaoId = `kakao_${res.id}`;
+              const profile = res.kakao_account?.profile || {};
+              setKakaoLoading(false);
+              finishSocialLogin(
+                {
+                  id: kakaoId,
+                  name: profile.nickname || "카카오 사용자",
+                  picture: profile.profile_image_url || "",
+                },
+                "kakao"
+              );
+            },
+            fail: (err) => {
+              console.error("카카오 사용자 정보 조회 실패:", err);
+              setKakaoLoading(false);
+              alert("카카오 사용자 정보를 가져오지 못했습니다.");
+            },
+          });
+        },
+        fail: (err) => {
+          console.error("카카오 로그인 실패:", err);
+          setKakaoLoading(false);
+          alert("카카오 로그인에 실패했습니다. 다시 시도해주세요.");
+        },
+      });
+    } catch (err) {
+      console.error(err);
+      setKakaoLoading(false);
+      alert(err.message || "카카오 로그인을 초기화할 수 없습니다.");
+    }
   };
 
   const inputStyle = {
@@ -254,13 +355,39 @@ function Login({ setIsLoggedIn }) {
             <div style={{ flex: 1, height: "1px", backgroundColor: T.border }} />
           </div>
 
-          {/* 구글 소셜 로그인 버튼 */}
-          <div style={{ display: "flex", justifyContent: "center" }}>
+          {/* 소셜 로그인 버튼 (Google + Kakao) */}
+          <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: "10px" }}>
             <GoogleLogin
               onSuccess={handleGoogleSuccess}
               onError={handleGoogleError}
               width="350"
             />
+
+            <button
+              type="button"
+              onClick={handleKakaoLogin}
+              disabled={kakaoLoading}
+              {...hoverBg("#FEE500", "#F5DC00")}
+              style={{
+                width: "100%",
+                maxWidth: "350px",
+                height: "40px",
+                backgroundColor: "#FEE500",
+                color: "#191919",
+                border: "none",
+                borderRadius: "4px",
+                fontWeight: "600",
+                fontSize: "14px",
+                cursor: "pointer",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                gap: "8px",
+                transition: "background-color 0.15s",
+              }}
+            >
+              {kakaoLoading ? "카카오 로그인 중..." : "카카오로 계속하기"}
+            </button>
           </div>
 
           <div
