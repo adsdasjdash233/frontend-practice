@@ -46,6 +46,49 @@ const focusRing = {
   onBlur: (e) => { e.target.style.borderColor = T.border; e.target.style.boxShadow = "none"; },
 };
 
+const KAKAO_SDK_URL = "https://t1.kakaocdn.net/kakao_js_sdk/2.7.2/kakao.min.js";
+
+function ensureKakaoSdk() {
+  return new Promise((resolve, reject) => {
+    const jsKey = import.meta.env.VITE_KAKAO_JS_KEY;
+    if (!jsKey) {
+      reject(new Error("VITE_KAKAO_JS_KEY 환경변수가 없습니다."));
+      return;
+    }
+
+    const init = () => {
+      if (!window.Kakao) {
+        reject(new Error("Kakao SDK를 불러오지 못했습니다."));
+        return;
+      }
+      if (!window.Kakao.isInitialized()) {
+        window.Kakao.init(jsKey);
+      }
+      resolve(window.Kakao);
+    };
+
+    if (window.Kakao) {
+      init();
+      return;
+    }
+
+    const existing = document.querySelector(`script[src="${KAKAO_SDK_URL}"]`);
+    if (existing) {
+      existing.addEventListener("load", init, { once: true });
+      existing.addEventListener("error", () => reject(new Error("Kakao SDK 로드 실패")), { once: true });
+      return;
+    }
+
+    const script = document.createElement("script");
+    script.src = KAKAO_SDK_URL;
+    script.async = true;
+    script.crossOrigin = "anonymous";
+    script.onload = init;
+    script.onerror = () => reject(new Error("Kakao SDK 로드 실패"));
+    document.head.appendChild(script);
+  });
+}
+
 function Signup({ setIsLoggedIn }) {
   const navigate = useNavigate();
   const location = useLocation();
@@ -63,6 +106,7 @@ function Signup({ setIsLoggedIn }) {
 
   const [socialUser, setSocialUser] = useState(initialSocial);
   const [googleUser, setGoogleUser] = useState(initialGoogle);
+  const [kakaoLoading, setKakaoLoading] = useState(false);
 
   const isKakaoSignup = socialUser?.provider === "kakao";
   const isGoogleSignup = Boolean(googleUser) && !isKakaoSignup;
@@ -91,6 +135,10 @@ function Signup({ setIsLoggedIn }) {
   const [timeLeft, setTimeLeft] = useState(180);
   const [resendCooldown, setResendCooldown] = useState(0);
   const [emailNotice, setEmailNotice] = useState({ type: "", text: "" });
+
+  useEffect(() => {
+    ensureKakaoSdk().catch(() => {});
+  }, []);
 
   // 유효시간(TTL) 타이머
   useEffect(() => {
@@ -163,6 +211,23 @@ function Signup({ setIsLoggedIn }) {
 
   const handleGoogleError = () => {
     alert("구글 연동에 실패했습니다. 다시 시도해주세요.");
+  };
+
+  const handleKakaoSignup = async () => {
+    try {
+      setKakaoLoading(true);
+      const Kakao = await ensureKakaoSdk();
+
+      Kakao.Auth.authorize({
+        redirectUri: `${window.location.origin}/auth/kakao/callback`,
+        scope: "profile_nickname,profile_image",
+        state: JSON.stringify({ source: "signup", from: "/signup" }),
+      });
+    } catch (err) {
+      console.error(err);
+      setKakaoLoading(false);
+      alert(err.message || "카카오 로그인을 초기화할 수 없습니다.");
+    }
   };
 
   const handleEmailChange = (e) => {
@@ -457,13 +522,39 @@ function Signup({ setIsLoggedIn }) {
 
         {!isSocialSignup && (
           <div style={{ marginBottom: "20px" }}>
-            <div style={{ display: "flex", justifyContent: "center" }}>
+            <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: "10px" }}>
               <GoogleLogin
                 onSuccess={handleGoogleSuccess}
                 onError={handleGoogleError}
                 text="signup_with"
                 width="350"
               />
+              <button
+                type="button"
+                onClick={handleKakaoSignup}
+                disabled={kakaoLoading}
+                {...hoverBg("#FEE500", "#F5DC00")}
+                style={{
+                  width: "100%",
+                  maxWidth: "350px",
+                  height: "40px",
+                  backgroundColor: "#FEE500",
+                  color: "#191919",
+                  border: "none",
+                  borderRadius: "4px",
+                  fontWeight: "600",
+                  fontSize: "14px",
+                  cursor: kakaoLoading ? "not-allowed" : "pointer",
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  gap: "8px",
+                  fontFamily: T.font,
+                  transition: "background-color 0.15s",
+                }}
+              >
+                {kakaoLoading ? "카카오 연결 중..." : "카카오 계정으로 가입하기"}
+              </button>
             </div>
 
             <div style={{ display: "flex", alignItems: "center", gap: "10px", marginTop: "20px" }}>
