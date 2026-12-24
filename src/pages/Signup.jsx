@@ -195,37 +195,15 @@ function Login({ setIsLoggedIn }) {
     try {
       setKakaoLoading(true);
       const Kakao = await ensureKakaoSdk();
+      if (!Kakao.Auth || typeof Kakao.Auth.authorize !== "function") {
+        throw new Error("Kakao.Auth.authorize를 사용할 수 없습니다.");
+      }
 
-      Kakao.Auth.login({
+      const redirectUri = `${window.location.origin}/auth/kakao/callback`;
+      Kakao.Auth.authorize({
+        redirectUri,
         scope: "profile_nickname,profile_image",
-        success: () => {
-          Kakao.API.request({
-            url: "/v2/user/me",
-            success: (res) => {
-              const kakaoId = `kakao_${res.id}`;
-              const profile = res.kakao_account?.profile || {};
-              setKakaoLoading(false);
-              finishSocialLogin(
-                {
-                  id: kakaoId,
-                  name: profile.nickname || "카카오 사용자",
-                  picture: profile.profile_image_url || "",
-                },
-                "kakao"
-              );
-            },
-            fail: (err) => {
-              console.error("카카오 사용자 정보 조회 실패:", err);
-              setKakaoLoading(false);
-              alert("카카오 사용자 정보를 가져오지 못했습니다.");
-            },
-          });
-        },
-        fail: (err) => {
-          console.error("카카오 로그인 실패:", err);
-          setKakaoLoading(false);
-          alert("카카오 로그인에 실패했습니다. 다시 시도해주세요.");
-        },
+        state: JSON.stringify({ source: "login", from: window.location.pathname }),
       });
     } catch (err) {
       console.error(err);
