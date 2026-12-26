@@ -134,6 +134,7 @@ function Signup({ setIsLoggedIn }) {
   const [issuedCode, setIssuedCode] = useState("");
   const [timeLeft, setTimeLeft] = useState(180);
   const [resendCooldown, setResendCooldown] = useState(0);
+  const [isSending, setIsSending] = useState(false);
   const [emailNotice, setEmailNotice] = useState({ type: "", text: "" });
 
   useEffect(() => {
@@ -244,33 +245,61 @@ function Signup({ setIsLoggedIn }) {
     }
   };
 
-  const handleSendCode = () => {
+  const handleSendCode = async () => {
     if (!isValidEmail(email)) {
       setEmailNotice({ type: "danger", text: "올바른 이메일 형식을 입력해주세요." });
       return;
     }
-    if (resendCooldown > 0) return;
+    if (resendCooldown > 0 || isSending) return;
 
+    const trimmedEmail = email.trim();
     const users = JSON.parse(localStorage.getItem("users")) || [];
-    if (users.some((u) => u.email === email.trim())) {
+    if (users.some((u) => u.email === trimmedEmail)) {
       setEmailNotice({ type: "danger", text: "이미 가입된 이메일입니다." });
       return;
     }
 
     const isResend = emailStatus === "SENT" || emailStatus === "EXPIRED";
-    const code = String(Math.floor(100000 + Math.random() * 900000));
 
-    setIssuedCode(code);
-    setEmailStatus("SENT");
-    setAuthCode("");
-    setTimeLeft(180);
-    setResendCooldown(30);
-    setEmailNotice({
-      type: "success",
-      text: isResend
-        ? `새 인증번호가 재발송되었습니다. 이전 코드는 무효화됩니다. (테스트 코드: ${code})`
-        : `인증번호가 발송되었습니다. (테스트 코드: ${code})`,
-    });
+    try {
+      setIsSending(true);
+      setEmailNotice({ type: "muted", text: "인증메일을 발송하고 있습니다..." });
+
+      const res = await fetch("/api/send-code", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: trimmedEmail }),
+      });
+
+      const data = await res.json();
+      if (!res.ok) {
+        setEmailNotice({
+          type: "danger",
+          text: data.error || "인증메일 발송에 실패했습니다. 잠시 후 다시 시도해주세요.",
+        });
+        return;
+      }
+
+      setIssuedCode(String(data.code));
+      setEmailStatus("SENT");
+      setAuthCode("");
+      setTimeLeft(180);
+      setResendCooldown(30);
+      setEmailNotice({
+        type: "success",
+        text: isResend
+          ? "새 인증번호가 메일로 재발송되었습니다. 메일함(또는 스팸함)을 확인해주세요."
+          : "인증번호가 메일로 발송되었습니다. 메일함(또는 스팸함)을 확인해주세요.",
+      });
+    } catch (err) {
+      console.error(err);
+      setEmailNotice({
+        type: "danger",
+        text: "서버와 통신할 수 없습니다. 잠시 후 다시 시도해주세요.",
+      });
+    } finally {
+      setIsSending(false);
+    }
   };
 
   const handleVerifyCode = () => {
@@ -447,7 +476,7 @@ function Signup({ setIsLoggedIn }) {
   };
 
   const labelStyle = { fontSize: "12.5px", fontWeight: "600", color: T.text };
-  const isSendDisabled = !isValidEmail(email) || resendCooldown > 0;
+  const isSendDisabled = !isValidEmail(email) || resendCooldown > 0 || isSending;
   const isVerifyDisabled = emailStatus === "EXPIRED" || authCode.trim().length !== 6;
   const isSubmitDisabled = isSocialSignup
     ? !residence.trim() || !nickname.trim()
@@ -729,7 +758,9 @@ function Signup({ setIsLoggedIn }) {
                       fontFamily: T.font,
                     }}
                   >
-                    {emailStatus === "IDLE"
+                    {isSending
+                      ? "발송 중..."
+                      : emailStatus === "IDLE"
                       ? "인증번호 발송"
                       : resendCooldown > 0
                       ? `재발송 (${resendCooldown}s)`

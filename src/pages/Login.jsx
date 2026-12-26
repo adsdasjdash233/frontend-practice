@@ -107,7 +107,7 @@ function Login({ setIsLoggedIn }) {
     const existingUser = users.find((user) => user.id === providerUser.id);
 
     if (existingUser) {
-      alert(`${providerUser.name}님, 다시 오신 걸 환영합니다!`);
+      alert(`${existingUser.nickname || providerUser.name}님, 다시 오신 걸 환영합니다!`);
       if (typeof setIsLoggedIn === "function") {
         setIsLoggedIn(true);
       }
@@ -120,11 +120,6 @@ function Login({ setIsLoggedIn }) {
     alert("처음 오셨네요! 추가 정보(성별, 거주지역)를 입력해 주세요.");
     navigate("/signup", {
       state: {
-        googleUser: {
-          email: providerUser.id,
-          name: providerUser.name,
-          picture: providerUser.picture,
-        },
         socialUser: {
           provider: providerLabel,
           id: providerUser.id,
@@ -196,36 +191,10 @@ function Login({ setIsLoggedIn }) {
       setKakaoLoading(true);
       const Kakao = await ensureKakaoSdk();
 
-      Kakao.Auth.login({
+      Kakao.Auth.authorize({
+        redirectUri: `${window.location.origin}/auth/kakao/callback`,
         scope: "profile_nickname,profile_image",
-        success: () => {
-          Kakao.API.request({
-            url: "/v2/user/me",
-            success: (res) => {
-              const kakaoId = `kakao_${res.id}`;
-              const profile = res.kakao_account?.profile || {};
-              setKakaoLoading(false);
-              finishSocialLogin(
-                {
-                  id: kakaoId,
-                  name: profile.nickname || "카카오 사용자",
-                  picture: profile.profile_image_url || "",
-                },
-                "kakao"
-              );
-            },
-            fail: (err) => {
-              console.error("카카오 사용자 정보 조회 실패:", err);
-              setKakaoLoading(false);
-              alert("카카오 사용자 정보를 가져오지 못했습니다.");
-            },
-          });
-        },
-        fail: (err) => {
-          console.error("카카오 로그인 실패:", err);
-          setKakaoLoading(false);
-          alert("카카오 로그인에 실패했습니다. 다시 시도해주세요.");
-        },
+        state: JSON.stringify({ source: "login", from: "/login" }),
       });
     } catch (err) {
       console.error(err);
