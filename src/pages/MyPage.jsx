@@ -3,6 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { GoogleLogin } from "@react-oauth/google";
 import { jwtDecode } from "jwt-decode";
 import { useWindowWidth } from "../hooks/useWindowWidth";
+import { loadItemsAndRentals, ACTIVE_RENTAL_STATUSES } from "../utils/rentalStorage";
 
 const T = {
   primary: "#0d9488",
@@ -108,20 +109,39 @@ function MyPage({ setIsLoggedIn }) {
       setEditForm({ ...foundUser, nickname: foundUser.nickname || "", password: "" });
     }
 
-    const allItems = JSON.parse(localStorage.getItem("items")) || [];
+    const { items: allItems, rentals: allRentals } = loadItemsAndRentals();
+    const itemMap = new Map(allItems.map((item) => [item.id, item]));
     setMyItemsCount(allItems.filter((item) => item.owner === currentUser).length);
-    setMyRentalItems(allItems.filter((item) => item.renter === currentUser && item.status !== "AVAILABLE"));
+    setMyRentalItems(
+      allRentals
+        .filter(
+          (rental) =>
+            rental.renter === currentUser &&
+            rental.status !== "CANCELLED" &&
+            rental.status !== "REJECTED"
+        )
+        .map((rental) => {
+          const item = itemMap.get(rental.itemId);
+          return {
+            ...rental,
+            title: item?.title || "삭제된 물품",
+            pricePerDay: item?.pricePerDay || 0,
+          };
+        })
+    );
   }, [isLoggedIn, currentUser, navigate]);
 
-  const getRentalInfo = (item) => {
-    if (!item.startDate || !item.endDate) return null;
-    const start = new Date(item.startDate);
-    const end = new Date(item.endDate);
+  const getRentalInfo = (rental) => {
+    if (!rental.startDate || !rental.endDate) return null;
+    const start = new Date(rental.startDate);
+    const end = new Date(rental.endDate);
     const days = Math.floor((end - start) / (1000 * 60 * 60 * 24)) + 1;
     if (Number.isNaN(days) || days <= 0) return null;
+    const qty = Math.max(1, Number(rental.qty) || 1);
     return {
       days,
-      totalPrice: days * Number(item.pricePerDay || 0),
+      qty,
+      totalPrice: days * Number(rental.pricePerDay || 0) * qty,
     };
   };
 
@@ -608,7 +628,7 @@ function MyPage({ setIsLoggedIn }) {
                 >
                   <div style={{ fontSize: "12.5px", color: T.textMuted, marginBottom: "6px" }}>진행 중인 대여/신청</div>
                   <div style={{ fontSize: "24px", fontWeight: "700", color: T.info, letterSpacing: "-0.02em" }}>
-                    {myRentalItems.length}
+                    {myRentalItems.filter((r) => ACTIVE_RENTAL_STATUSES.includes(r.status)).length}
                     <span style={{ fontSize: "13px", fontWeight: "500", marginLeft: "2px" }}>건</span>
                   </div>
                 </div>
@@ -657,11 +677,11 @@ function MyPage({ setIsLoggedIn }) {
                         </div>
                         {rentalInfo ? (
                           <div style={{ fontSize: "12px", color: T.primaryDark, fontWeight: "500" }}>
-                            {item.startDate} ~ {item.endDate} ({rentalInfo.days}일) · 총 {rentalInfo.totalPrice.toLocaleString()}원
+                            {item.startDate} ~ {item.endDate} ({rentalInfo.days}일 · {rentalInfo.qty}개) · 총 {rentalInfo.totalPrice.toLocaleString()}원
                           </div>
                         ) : (
                           <div style={{ fontSize: "12px", color: T.textLight }}>
-                            1일 {Number(item.pricePerDay || 0).toLocaleString()}원
+                            1일 {Number(item.pricePerDay || 0).toLocaleString()}원 · {Math.max(1, Number(item.qty) || 1)}개
                           </div>
                         )}
                       </div>

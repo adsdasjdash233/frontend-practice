@@ -1,8 +1,7 @@
 import { useNavigate } from "react-router-dom";
+import { ACTIVE_RENTAL_STATUSES } from "../utils/rentalStorage";
 
-/* 홈 사이드 위젯: 내 활동 요약 (items, currentUser 는 Home 에서 받아옴) */
-
-const RENTING_STATUSES = ["REQUESTED", "APPROVED", "RENTED", "RETURN_REQUESTED"];
+/* 홈 사이드 위젯: 내 활동 요약 (items, rentals, currentUser 는 Home 에서 받아옴) */
 
 function StatBox({ label, value, highlight }) {
   return (
@@ -32,19 +31,24 @@ function StatBox({ label, value, highlight }) {
   );
 }
 
-function MyActivitySummary({ items = [], currentUser }) {
+function MyActivitySummary({ items = [], rentals = [], currentUser }) {
   const navigate = useNavigate();
 
-  const myItemsCount = items.filter((item) => item.owner === currentUser).length;
+  const myItemIds = new Set(
+    items.filter((item) => item.owner === currentUser).map((item) => item.id)
+  );
+  const myItemsCount = myItemIds.size;
 
   // 내 물품에 들어온 대여 신청 (승인 대기)
-  const pendingRequests = items.filter(
-    (item) => item.owner === currentUser && item.status === "REQUESTED"
+  const pendingRequests = rentals.filter(
+    (rental) => myItemIds.has(rental.itemId) && rental.status === "REQUESTED"
   ).length;
 
   // 내가 빌리는 중인 물품 (신청 ~ 반납 신청 단계)
-  const myRentals = items.filter(
-    (item) => item.renter === currentUser && RENTING_STATUSES.includes(item.status)
+  const myRentals = rentals.filter(
+    (rental) =>
+      rental.renter === currentUser &&
+      ACTIVE_RENTAL_STATUSES.includes(rental.status)
   ).length;
 
   return (

@@ -1,5 +1,11 @@
 import React, { useState, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
+import {
+  ITEM_CATEGORIES,
+  SUB_CATEGORIES,
+  DESCRIPTION_PLACEHOLDERS,
+  DEFAULT_CONDITION_CHECKS,
+} from "../constants/categories";
 
 const T = {
   primary: "#0d9488",
@@ -44,8 +50,6 @@ const focusRing = {
   onBlur: (e) => { e.target.style.borderColor = T.border; e.target.style.boxShadow = "none"; },
 };
 
-const ITEM_CATEGORIES = ["전자기기", "서적/교재", "캠핑/레저", "생활용품", "기타"];
-
 function ItemRegisterForm() {
   const navigate = useNavigate();
   const isLoggedIn = localStorage.getItem("isLoggedIn") === "true";
@@ -55,10 +59,18 @@ function ItemRegisterForm() {
 
   const [title, setTitle] = useState("");
   const [category, setCategory] = useState("전자기기");
+  const [subCategory, setSubCategory] = useState("");
   const [pricePerDay, setPricePerDay] = useState("");
+  const [totalQty, setTotalQty] = useState("1");
   const [description, setDescription] = useState("");
   const [availableFrom, setAvailableFrom] = useState("");
   const [availableTo, setAvailableTo] = useState("");
+  const [conditionChecks, setConditionChecks] = useState(() =>
+    DEFAULT_CONDITION_CHECKS.map((item) => ({ ...item }))
+  );
+  const [conditionNote, setConditionNote] = useState("");
+
+  const subOptions = SUB_CATEGORIES[category] || [];
 
   useEffect(() => {
     const savedUsers = JSON.parse(localStorage.getItem("users")) || [];
@@ -88,6 +100,12 @@ function ItemRegisterForm() {
       return;
     }
 
+    const parsedTotalQty = Number(totalQty);
+    if (!Number.isInteger(parsedTotalQty) || parsedTotalQty < 1) {
+      alert("총 대여 가능 수량은 1개 이상 입력해 주세요.");
+      return;
+    }
+
     if (availableFrom && availableTo && availableFrom > availableTo) {
       alert("대여 가능 종료일은 시작일 이후로 선택해 주세요.");
       return;
@@ -99,8 +117,15 @@ function ItemRegisterForm() {
       id: Date.now(),
       title: title.trim(),
       category: category,
+      subCategory: subOptions.includes(subCategory) ? subCategory : null,
       pricePerDay: Number(pricePerDay),
+      totalQty: parsedTotalQty,
       description: description.trim(),
+      conditionChecks: conditionChecks.map(({ label, ok }) => ({
+        label,
+        ok: Boolean(ok),
+      })),
+      conditionNote: conditionNote.trim() || null,
       availableFrom: availableFrom || null,
       availableTo: availableTo || null,
       owner: currentUser,
@@ -202,34 +227,68 @@ function ItemRegisterForm() {
             />
           </div>
 
-          {/* 1일 대여료 */}
-          <div style={fieldWrap}>
-            <label style={labelStyle}>
-              1일 대여료{required}
-            </label>
-            <div style={{ position: "relative" }}>
-              <input
-                type="number"
-                placeholder="숫자만 입력하세요 (예: 3000)"
-                value={pricePerDay}
-                onChange={(e) => setPricePerDay(e.target.value)}
-                style={{ ...fieldStyle, paddingRight: "40px" }}
-                {...focusRing}
-                required
-              />
-              <span
-                style={{
-                  position: "absolute",
-                  right: "14px",
-                  top: "50%",
-                  transform: "translateY(-50%)",
-                  fontSize: "13px",
-                  color: T.textLight,
-                  pointerEvents: "none",
-                }}
-              >
-                원
-              </span>
+          {/* 1일 대여료 / 총 수량 */}
+          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "12px" }}>
+            <div style={fieldWrap}>
+              <label style={labelStyle}>
+                1일 대여료{required}
+              </label>
+              <div style={{ position: "relative" }}>
+                <input
+                  type="number"
+                  placeholder="숫자만 입력하세요 (예: 3000)"
+                  value={pricePerDay}
+                  onChange={(e) => setPricePerDay(e.target.value)}
+                  style={{ ...fieldStyle, paddingRight: "40px" }}
+                  {...focusRing}
+                  required
+                />
+                <span
+                  style={{
+                    position: "absolute",
+                    right: "14px",
+                    top: "50%",
+                    transform: "translateY(-50%)",
+                    fontSize: "13px",
+                    color: T.textLight,
+                    pointerEvents: "none",
+                  }}
+                >
+                  원
+                </span>
+              </div>
+            </div>
+
+            <div style={fieldWrap}>
+              <label style={labelStyle}>
+                총 대여 가능 수량{required}
+              </label>
+              <div style={{ position: "relative" }}>
+                <input
+                  type="number"
+                  min="1"
+                  max="99"
+                  step="1"
+                  value={totalQty}
+                  onChange={(e) => setTotalQty(e.target.value)}
+                  style={{ ...fieldStyle, paddingRight: "40px" }}
+                  {...focusRing}
+                  required
+                />
+                <span
+                  style={{
+                    position: "absolute",
+                    right: "14px",
+                    top: "50%",
+                    transform: "translateY(-50%)",
+                    fontSize: "13px",
+                    color: T.textLight,
+                    pointerEvents: "none",
+                  }}
+                >
+                  개
+                </span>
+              </div>
             </div>
           </div>
 
@@ -298,7 +357,10 @@ function ItemRegisterForm() {
                   <button
                     key={cat}
                     type="button"
-                    onClick={() => setCategory(cat)}
+                    onClick={() => {
+                      setCategory(cat);
+                      setSubCategory("");
+                    }}
                     style={{
                       padding: "8px 16px",
                       borderRadius: "999px",
@@ -316,17 +378,103 @@ function ItemRegisterForm() {
                 );
               })}
             </div>
+            {subOptions.length > 0 && (
+              <div style={{ marginTop: "6px" }}>
+                <div style={{ fontSize: "12px", fontWeight: "600", color: T.textMuted, marginBottom: "6px" }}>
+                  세부 분류 (선택)
+                </div>
+                <div style={{ display: "flex", flexWrap: "wrap", gap: "6px" }}>
+                  {subOptions.map((sub) => {
+                    const isSubSelected = subCategory === sub;
+                    return (
+                      <button
+                        key={sub}
+                        type="button"
+                        onClick={() => setSubCategory((prev) => (prev === sub ? "" : sub))}
+                        style={{
+                          padding: "6px 12px",
+                          borderRadius: "999px",
+                          border: `1px solid ${isSubSelected ? T.primary : T.border}`,
+                          backgroundColor: isSubSelected ? T.primarySoft : T.bg,
+                          color: isSubSelected ? T.primaryDark : T.textMuted,
+                          fontSize: "12.5px",
+                          fontWeight: isSubSelected ? "600" : "500",
+                          cursor: "pointer",
+                          transition: "all 0.15s",
+                        }}
+                      >
+                        {sub}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
           </div>
 
           {/* 물품 설명 */}
           <div style={fieldWrap}>
             <label style={labelStyle}>물품 상세 설명</label>
             <textarea
-              placeholder="물품 상태, 거래 희망 장소, 주의사항 등을 상세히 적어주세요."
+              placeholder={DESCRIPTION_PLACEHOLDERS[category] || DESCRIPTION_PLACEHOLDERS["기타"]}
               value={description}
               onChange={(e) => setDescription(e.target.value)}
               rows="5"
               style={{ ...fieldStyle, resize: "vertical", lineHeight: "1.6" }}
+              {...focusRing}
+            />
+          </div>
+
+          {/* 물품 상태 체크리스트 */}
+          <div style={fieldWrap}>
+            <label style={labelStyle}>
+              물품 상태 체크리스트{" "}
+              <span style={{ fontSize: "12px", fontWeight: "400", color: T.textMuted }}>(선택)</span>
+            </label>
+            <div
+              style={{
+                display: "grid",
+                gridTemplateColumns: "1fr 1fr",
+                gap: "8px",
+                padding: "12px 14px",
+                backgroundColor: T.bg,
+                border: `1px solid ${T.border}`,
+                borderRadius: T.radiusSm,
+              }}
+            >
+              {conditionChecks.map((check, idx) => (
+                <label
+                  key={check.label}
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    gap: "8px",
+                    fontSize: "13px",
+                    color: T.text,
+                    cursor: "pointer",
+                  }}
+                >
+                  <input
+                    type="checkbox"
+                    checked={check.ok}
+                    onChange={(e) => {
+                      const checked = e.target.checked;
+                      setConditionChecks((prev) =>
+                        prev.map((item, i) => (i === idx ? { ...item, ok: checked } : item))
+                      );
+                    }}
+                    style={{ accentColor: T.primary, cursor: "pointer" }}
+                  />
+                  <span>{check.label}</span>
+                </label>
+              ))}
+            </div>
+            <input
+              type="text"
+              placeholder="상태 특이사항 (예: 모서리 미세 흠집, 배터리 90% 등)"
+              value={conditionNote}
+              onChange={(e) => setConditionNote(e.target.value)}
+              style={fieldStyle}
               {...focusRing}
             />
           </div>

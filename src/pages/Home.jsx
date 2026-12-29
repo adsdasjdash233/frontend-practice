@@ -5,6 +5,13 @@ import { useWindowWidth } from "../hooks/useWindowWidth";
 import CategoryThumb from "../components/CategoryThumb";
 import MyActivitySummary from "../components/MyActivitySummary";
 import RentalDatePicker from "../components/RentalDatePicker";
+import { ITEM_CATEGORIES, SUB_CATEGORIES } from "../constants/categories";
+import {
+  loadItemsAndRentals,
+  saveRentals,
+  getItemTotalQty,
+  getItemAvailableQty,
+} from "../utils/rentalStorage";
 
 
 const T = {
@@ -50,7 +57,7 @@ const focusRing = {
   onBlur: (e) => { e.target.style.borderColor = T.border; e.target.style.boxShadow = "none"; },
 };
 
-const CATEGORIES = ["전체", "전자기기", "서적/교재", "캠핑/레저", "생활용품", "기타"];
+const CATEGORIES = ["전체", ...ITEM_CATEGORIES];
 
 const parseLocalDate = (dateStr) => {
   if (!dateStr || typeof dateStr !== "string") return null;
@@ -95,16 +102,20 @@ function Home() {
 
   const [users, setUsers] = useState([]);
   const [items, setItems] = useState([]);
+  const [rentals, setRentals] = useState([]);
   const [searchTerm, setSearchTerm] = useState("");
   const [selectedCategory, setSelectedCategory] = useState("전체");
+  const [selectedSubCategory, setSelectedSubCategory] = useState("전체");
+  const [sortBy, setSortBy] = useState("latest");
   const [selectedItem, setSelectedItem] = useState(null);
   const [dateRange, setDateRange] = useState(null);
 
   useEffect(() => {
     const savedUsers = JSON.parse(localStorage.getItem("users")) || [];
-    const savedItems = JSON.parse(localStorage.getItem("items")) || [];
+    const { items: savedItems, rentals: savedRentals } = loadItemsAndRentals();
     setUsers(savedUsers);
     setItems(savedItems);
+    setRentals(savedRentals);
   }, []);
 
   useEffect(() => {
@@ -128,17 +139,36 @@ function Home() {
   const currentUserObj = users.find((u) => u.id === currentUser) || null;
   const currentDisplayName = currentUserObj?.nickname?.trim() || currentUserObj?.name?.trim() || currentUser || "사용자";
 
-  const availableItems = items.filter((item) => item.status === "AVAILABLE");
+  const availableItems = items.filter(
+    (item) => !item.status || item.status === "AVAILABLE"
+  );
+  const subCategoryOptions = SUB_CATEGORIES[selectedCategory] || [];
 
-  const displayedItems = availableItems.filter((item) => {
+  const filteredItems = availableItems.filter((item) => {
     const matchesCategory = selectedCategory === "전체" || item.category === selectedCategory;
+    const matchesSubCategory =
+      selectedSubCategory === "전체" || item.subCategory === selectedSubCategory;
     const keyword = searchTerm.trim().toLowerCase();
     const matchesSearch =
       keyword === "" ||
       item.title.toLowerCase().includes(keyword) ||
-      (item.description && item.description.toLowerCase().includes(keyword));
+      (item.description && item.description.toLowerCase().includes(keyword)) ||
+      (item.subCategory && item.subCategory.toLowerCase().includes(keyword));
 
-    return matchesCategory && matchesSearch;
+    return matchesCategory && matchesSubCategory && matchesSearch;
+  });
+
+  const displayedItems = [...filteredItems].sort((a, b) => {
+    if (sortBy === "title") {
+      return (a.title || "").localeCompare(b.title || "", "ko");
+    }
+    if (sortBy === "popular") {
+      const viewDiff = (b.viewCount || 0) - (a.viewCount || 0);
+      if (viewDiff !== 0) return viewDiff;
+    }
+    const timeDiff = (new Date(b.createdAt).getTime() || 0) - (new Date(a.createdAt).getTime() || 0);
+    if (timeDiff !== 0) return timeDiff;
+    return (b.id || 0) - (a.id || 0);
   });
 
   const handleSelectItem = (item) => {
@@ -191,20 +221,27 @@ function Home() {
       return;
     }
 
-    const updatedItems = items.map((item) => {
-      if (item.id === itemId) {
-        return {
-          ...item,
-          status: "REQUESTED",
-          renter: currentUser,
-          ...(startDate && endDate ? { startDate, endDate } : {}),
-        };
-      }
-      return item;
-    });
+    if (getItemAvailableQty(targetItem, rentals) <= 0) {
+      alert("현재 대여 가능한 수량이 없습니다.");
+      return;
+    }
 
-    setItems(updatedItems);
-    localStorage.setItem("items", JSON.stringify(updatedItems));
+    const newRental = {
+      id: Date.now(),
+      itemId,
+      renter: currentUser,
+      qty: 1,
+      startDate: startDate || null,
+      endDate: endDate || null,
+      status: "REQUESTED",
+      rentedAt: null,
+      returnedAt: null,
+      cancelReason: null,
+    };
+
+    const updatedRentals = [newRental, ...rentals];
+    setRentals(updatedRentals);
+    saveRentals(updatedRentals);
     setSelectedItem(null);
     setDateRange(null);
     alert("대여 신청이 완료되었습니다.");
@@ -355,7 +392,10 @@ function Home() {
                   <button
                     key={category}
                     type="button"
-                    onClick={() => setSelectedCategory(category)}
+                    onClick={() => {
+                      setSelectedCategory(category);
+                      setSelectedSubCategory("전체");
+                    }}
                     style={{
                       padding: isMobile ? "6px 12px" : "7px 14px",
                       borderRadius: "999px",
@@ -373,21 +413,71 @@ function Home() {
                 );
               })}
             </div>
+            {subCategoryOptions.length > 0 && (
+              <div style={{ display: "flex", flexWrap: "wrap", gap: "6px", marginTop: "10px", paddingTop: "10px", borderTop: `1px solid ${T.border}` }}>
+                {["전체", ...subCategoryOptions].map((sub) => {
+                  const isSubActive = selectedSubCategory === sub;
+                  return (
+                    <button
+                      key={sub}
+                      type="button"
+                      onClick={() => setSelectedSubCategory(sub)}
+                      style={{
+                        padding: isMobile ? "5px 10px" : "5px 12px",
+                        borderRadius: "999px",
+                        border: `1px solid ${isSubActive ? T.primary : T.border}`,
+                        backgroundColor: isSubActive ? T.primarySoft : T.bg,
+                        color: isSubActive ? T.primaryDark : T.textMuted,
+                        fontSize: "12px",
+                        fontWeight: isSubActive ? "600" : "500",
+                        cursor: "pointer",
+                        transition: "all 0.15s",
+                      }}
+                    >
+                      {sub}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
           </div>
 
           <div style={cardStyle}>
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "16px" }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "8px", marginBottom: "16px" }}>
               <h3 style={{ fontSize: "15px", fontWeight: "700", margin: 0, color: T.text, letterSpacing: "-0.01em" }}>
-                {selectedCategory === "전체" && searchTerm.trim() === ""
+                {selectedCategory === "전체" && selectedSubCategory === "전체" && searchTerm.trim() === ""
                   ? "전체 대여 가능 물품"
-                  : `${selectedCategory} 필터 결과`}
+                  : `${selectedCategory}${selectedSubCategory !== "전체" ? ` · ${selectedSubCategory}` : ""} 필터 결과`}
                 <span style={{ marginLeft: "8px", color: T.primary, fontWeight: "600" }}>{displayedItems.length}건</span>
               </h3>
+              <select
+                aria-label="정렬 기준"
+                value={sortBy}
+                onChange={(e) => setSortBy(e.target.value)}
+                {...focusRing}
+                style={{
+                  padding: "6px 10px",
+                  borderRadius: T.radiusXs,
+                  border: `1px solid ${T.border}`,
+                  backgroundColor: T.bg,
+                  color: T.text,
+                  fontSize: "12.5px",
+                  fontWeight: "500",
+                  fontFamily: T.font,
+                  cursor: "pointer",
+                  outline: "none",
+                  flexShrink: 0,
+                }}
+              >
+                <option value="latest">최신순</option>
+                <option value="title">가나다순</option>
+                <option value="popular">인기순</option>
+              </select>
             </div>
 
             {displayedItems.length === 0 ? (
               <div style={{ textAlign: "center", padding: "56px 0", color: T.textMuted, fontSize: "14px" }}>
-                {selectedCategory !== "전체" || searchTerm.trim() !== ""
+                {selectedCategory !== "전체" || selectedSubCategory !== "전체" || searchTerm.trim() !== ""
                   ? "일치하는 검색 결과가 없습니다."
                   : "현재 대여 가능한 물품이 없습니다."}
               </div>
@@ -399,7 +489,12 @@ function Home() {
                   gap: "14px",
                 }}
               >
-                {displayedItems.map((item) => (
+                {displayedItems.map((item) => {
+                  const totalQty = getItemTotalQty(item);
+                  const availableQty = getItemAvailableQty(item, rentals);
+                  const isSoldOut = availableQty <= 0;
+
+                  return (
                   <div
                     key={item.id}
                     onClick={() => handleSelectItem(item)}
@@ -419,19 +514,22 @@ function Home() {
                   >
                     <CategoryThumb category={item.category} />
                     <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                      <span style={categoryTag}>{item.category}</span>
+                      <span style={categoryTag}>
+                        {item.category}
+                        {item.subCategory ? ` · ${item.subCategory}` : ""}
+                      </span>
                       <span
                         style={{
                           fontSize: "11.5px",
-                          color: T.primaryDark,
-                          backgroundColor: T.primarySoft,
-                          border: `1px solid ${T.primaryBorder}`,
+                          color: isSoldOut ? T.textMuted : T.primaryDark,
+                          backgroundColor: isSoldOut ? T.surface : T.primarySoft,
+                          border: `1px solid ${isSoldOut ? T.border : T.primaryBorder}`,
                           padding: "2px 8px",
                           borderRadius: "999px",
                           fontWeight: "600",
                         }}
                       >
-                        대여 가능
+                        {isSoldOut ? `0/${totalQty} 대여 불가` : `${availableQty}/${totalQty} 대여 가능`}
                       </span>
                     </div>
 
@@ -482,25 +580,26 @@ function Home() {
                       {item.owner !== currentUser ? (
                         <button
                           type="button"
+                          disabled={isSoldOut}
                           onClick={(e) => {
                             e.stopPropagation();
-                            handleSelectItem(item);
+                            if (!isSoldOut) handleSelectItem(item);
                           }}
-                          {...hoverBg(T.primary, T.primaryDark)}
+                          {...(isSoldOut ? {} : hoverBg(T.primary, T.primaryDark))}
                           style={{
                             padding: "7px 14px",
-                            backgroundColor: T.primary,
-                            color: "#fff",
-                            border: "none",
+                            backgroundColor: isSoldOut ? T.surface : T.primary,
+                            color: isSoldOut ? T.textLight : "#fff",
+                            border: isSoldOut ? `1px solid ${T.border}` : "none",
                             borderRadius: T.radiusXs,
-                            cursor: "pointer",
+                            cursor: isSoldOut ? "not-allowed" : "pointer",
                             fontSize: "12.5px",
                             fontWeight: "600",
                             flexShrink: 0,
                             transition: "background-color 0.15s",
                           }}
                         >
-                          대여 신청
+                          {isSoldOut ? "대여 마감" : "대여 신청"}
                         </button>
                       ) : (
                         <span style={{ fontSize: "12px", color: T.textMuted, backgroundColor: T.surface, padding: "4px 10px", borderRadius: "999px", fontWeight: "500" }}>
@@ -509,7 +608,8 @@ function Home() {
                       )}
                     </div>
                   </div>
-                ))}
+                  );
+                })}
               </div>
             )}
           </div>
@@ -600,7 +700,7 @@ function Home() {
               </div>
 
               <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
-                <MyActivitySummary items={items} currentUser={currentUser} />
+                <MyActivitySummary items={items} rentals={rentals} currentUser={currentUser} />
                 <button
                   type="button"
                   onClick={handleLogout}
@@ -626,7 +726,12 @@ function Home() {
       </div>
 
       {/* 물품 상세 보기 모달 */}
-      {selectedItem && (
+      {selectedItem && (() => {
+        const selectedTotalQty = getItemTotalQty(selectedItem);
+        const selectedAvailableQty = getItemAvailableQty(selectedItem, rentals);
+        const selectedSoldOut = selectedAvailableQty <= 0;
+
+        return (
         <div
           onClick={() => {
             setSelectedItem(null);
@@ -667,7 +772,25 @@ function Home() {
             }}
           >
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-              <span style={categoryTag}>{selectedItem.category}</span>
+              <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
+                <span style={categoryTag}>
+                  {selectedItem.category}
+                  {selectedItem.subCategory ? ` · ${selectedItem.subCategory}` : ""}
+                </span>
+                <span
+                  style={{
+                    fontSize: "11.5px",
+                    color: selectedSoldOut ? T.textMuted : T.primaryDark,
+                    backgroundColor: selectedSoldOut ? T.surface : T.primarySoft,
+                    border: `1px solid ${selectedSoldOut ? T.border : T.primaryBorder}`,
+                    padding: "2px 9px",
+                    borderRadius: "999px",
+                    fontWeight: "600",
+                  }}
+                >
+                  {selectedSoldOut ? `0/${selectedTotalQty} 대여 불가` : `${selectedAvailableQty}/${selectedTotalQty} 대여 가능`}
+                </span>
+              </div>
               <button
                 type="button"
                 onClick={() => {
@@ -719,20 +842,113 @@ function Home() {
               >
                 {selectedItem.description || "등록된 상세 설명이 없습니다."}
               </p>
+              {((Array.isArray(selectedItem.conditionChecks) && selectedItem.conditionChecks.length > 0) ||
+                selectedItem.conditionNote) && (
+                <div
+                  style={{
+                    backgroundColor: T.bg,
+                    border: `1px solid ${T.border}`,
+                    borderRadius: T.radiusSm,
+                    padding: "12px 14px",
+                    margin: "0 0 16px 0",
+                    boxSizing: "border-box",
+                  }}
+                >
+                  <div style={{ fontSize: "12.5px", fontWeight: "600", color: T.text, marginBottom: "8px" }}>
+                    물품 상태 체크
+                  </div>
+                  {Array.isArray(selectedItem.conditionChecks) && selectedItem.conditionChecks.length > 0 && (
+                    <div style={{ display: "grid", gridTemplateColumns: isMobile ? "1fr" : "1fr 1fr", gap: "6px" }}>
+                      {selectedItem.conditionChecks.map((check) => (
+                        <div
+                          key={check.label}
+                          style={{
+                            fontSize: "12.5px",
+                            color: check.ok ? T.text : T.textLight,
+                            display: "flex",
+                            alignItems: "center",
+                            gap: "6px",
+                          }}
+                        >
+                          <span
+                            style={{
+                              width: "16px",
+                              height: "16px",
+                              borderRadius: "4px",
+                              backgroundColor: check.ok ? T.primarySoft : T.surface,
+                              border: `1px solid ${check.ok ? T.primaryBorder : T.border}`,
+                              color: check.ok ? T.primaryDark : T.textLight,
+                              display: "inline-flex",
+                              alignItems: "center",
+                              justifyContent: "center",
+                              fontSize: "11px",
+                              fontWeight: "700",
+                              flexShrink: 0,
+                            }}
+                          >
+                            {check.ok ? "✓" : "−"}
+                          </span>
+                          <span>{check.label}</span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                  {selectedItem.conditionNote && (
+                    <div
+                      style={{
+                        marginTop:
+                          Array.isArray(selectedItem.conditionChecks) && selectedItem.conditionChecks.length > 0
+                            ? "8px"
+                            : "0",
+                        paddingTop:
+                          Array.isArray(selectedItem.conditionChecks) && selectedItem.conditionChecks.length > 0
+                            ? "8px"
+                            : "0",
+                        borderTop:
+                          Array.isArray(selectedItem.conditionChecks) && selectedItem.conditionChecks.length > 0
+                            ? `1px solid ${T.border}`
+                            : "none",
+                        fontSize: "12.5px",
+                        color: T.textMuted,
+                        lineHeight: "1.5",
+                      }}
+                    >
+                      특이사항: {selectedItem.conditionNote}
+                    </div>
+                  )}
+                </div>
+              )}
               <div style={{ fontSize: "20px", fontWeight: "700", color: T.primaryDark, letterSpacing: "-0.01em" }}>
                 {Number(selectedItem.pricePerDay).toLocaleString()}
                 <span style={{ fontSize: "13px", fontWeight: "400", color: T.textMuted, marginLeft: "4px" }}>원 / 1일</span>
               </div>
 
               {selectedItem.owner !== currentUser && (
-                <div style={{ marginTop: "16px", display: "flex", justifyContent: "center" }}>
-                  <RentalDatePicker
-                    key={selectedItem.id}
-                    pricePerDay={Number(selectedItem.pricePerDay) || 0}
-                    disabledDates={buildDisabledDates(selectedItem)}
-                    onChange={(selectedRange) => setDateRange(selectedRange)}
-                  />
-                </div>
+                selectedSoldOut ? (
+                  <div
+                    style={{
+                      marginTop: "16px",
+                      padding: "12px 14px",
+                      backgroundColor: T.surface,
+                      border: `1px solid ${T.border}`,
+                      borderRadius: T.radiusSm,
+                      color: T.textMuted,
+                      fontSize: "13px",
+                      textAlign: "center",
+                    }}
+                  >
+                    현재 남은 수량이 없어 대여할 수 없습니다.
+                  </div>
+                ) : (
+                  <div style={{ marginTop: "16px", display: "flex", justifyContent: "center" }}>
+                    <RentalDatePicker
+                      key={selectedItem.id}
+                      pricePerDay={Number(selectedItem.pricePerDay) || 0}
+                      disabledDates={buildDisabledDates(selectedItem)}
+                      onChange={(selectedRange) => setDateRange(selectedRange)}
+                    />
+                  </div>
+                )
               )}
             </div>
 
@@ -740,11 +956,20 @@ function Home() {
               {selectedItem.owner !== currentUser ? (
                 <button
                   type="button"
+                  disabled={selectedSoldOut}
                   onClick={() => handleRequestRental(selectedItem.id, dateRange)}
-                  {...hoverBg(T.primary, T.primaryDark)}
-                  style={{ ...primaryBtn, flex: 1, width: "auto" }}
+                  {...(selectedSoldOut ? {} : hoverBg(T.primary, T.primaryDark))}
+                  style={{
+                    ...primaryBtn,
+                    flex: 1,
+                    width: "auto",
+                    backgroundColor: selectedSoldOut ? T.surface : T.primary,
+                    color: selectedSoldOut ? T.textLight : "#fff",
+                    border: selectedSoldOut ? `1px solid ${T.border}` : "none",
+                    cursor: selectedSoldOut ? "not-allowed" : "pointer",
+                  }}
                 >
-                  대여 신청하기
+                  {selectedSoldOut ? "대여 마감" : "대여 신청하기"}
                 </button>
               ) : (
                 <div
@@ -786,7 +1011,8 @@ function Home() {
             </div>
           </div>
         </div>
-      )}
+        );
+      })()}
     </div>
   );
 }

@@ -2,6 +2,12 @@ import { useState, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
 import { formatDate } from "../utils/dateUtils";
 import { useWindowWidth } from "../hooks/useWindowWidth";
+import {
+  loadItemsAndRentals,
+  saveRentals,
+  getItemTotalQty,
+  getItemAvailableQty,
+} from "../utils/rentalStorage";
 const T = {
   primary: "#0d9488",
   primaryDark: "#0f766e",
@@ -53,6 +59,8 @@ const STATUS_META = {
   RENTED: { label: "대여 중", color: T.primaryDark, bg: T.primaryLight },
   RETURN_REQUESTED: { label: "반납 신청됨", color: T.warning, bg: T.warningLight },
   RETURNED: { label: "반납 완료", color: T.purple, bg: T.purpleLight },
+  CANCELLED: { label: "신청 취소", color: T.textMuted, bg: T.surface },
+  REJECTED: { label: "예약 거절", color: T.danger, bg: T.dangerLight },
 };
 
 function RentalStatusController() {
@@ -64,6 +72,7 @@ function RentalStatusController() {
 
   const [users, setUsers] = useState([]);
   const [items, setItems] = useState([]);
+  const [rentals, setRentals] = useState([]);
 
   useEffect(() => {
     if (!isLoggedIn || !currentUser) {
@@ -72,9 +81,10 @@ function RentalStatusController() {
       return;
     }
     const savedUsers = JSON.parse(localStorage.getItem("users")) || [];
-    const savedItems = JSON.parse(localStorage.getItem("items")) || [];
+    const { items: savedItems, rentals: savedRentals } = loadItemsAndRentals();
     setUsers(savedUsers);
     setItems(savedItems);
+    setRentals(savedRentals);
   }, [isLoggedIn, currentUser, navigate]);
 
   const getDisplayName = (userId) => {
@@ -83,60 +93,56 @@ function RentalStatusController() {
     return found?.nickname?.trim() || found?.name?.trim() || userId;
   };
 
-  const getRentalInfo = (item) => {
-    if (!item.startDate || !item.endDate) return null;
-    const start = new Date(item.startDate);
-    const end = new Date(item.endDate);
+  const getRentalInfo = (rental, item) => {
+    if (!rental.startDate || !rental.endDate) return null;
+    const start = new Date(rental.startDate);
+    const end = new Date(rental.endDate);
     const days = Math.floor((end - start) / (1000 * 60 * 60 * 24)) + 1;
     if (Number.isNaN(days) || days <= 0) return null;
+    const qty = Math.max(1, Number(rental.qty) || 1);
     return {
       days,
-      totalPrice: days * Number(item.pricePerDay || 0),
+      qty,
+      totalPrice: days * Number(item?.pricePerDay || 0) * qty,
     };
   };
 
-  const updateItemStatus = (itemId, nextStatus, renterName = undefined) => {
-    const updatedItems = items.map((item) => {
-      if (item.id === itemId) {
+  const updateRentalStatus = (rentalId, nextStatus) => {
+    const updatedRentals = rentals.map((rental) => {
+      if (rental.id === rentalId) {
         const now = new Date().toISOString();
-        const isResetToAvailable = nextStatus === "AVAILABLE";
         return {
-          ...item,
+          ...rental,
           status: nextStatus,
-          renter: renterName !== undefined ? renterName : item.renter,
-          rentedAt: nextStatus === "RENTED" ? now : item.rentedAt,
-          returnedAt: nextStatus === "RETURNED" ? now : item.returnedAt,
-          ...(isResetToAvailable ? { startDate: null, endDate: null } : {}),
+          rentedAt: nextStatus === "RENTED" ? now : rental.rentedAt,
+          returnedAt: nextStatus === "RETURNED" ? now : rental.returnedAt,
         };
       }
-      return item;
+      return rental;
     });
 
-    setItems(updatedItems);
-    localStorage.setItem("items", JSON.stringify(updatedItems));
+    setRentals(updatedRentals);
+    saveRentals(updatedRentals);
   };
 
-  const handleCancelOrReject = (itemId, isOwner) => {
+  const handleCancelOrReject = (rentalId, isOwner) => {
     const actionName = isOwner ? "거절" : "취소";
     const reason = prompt(`${actionName} 사유를 입력해 주세요:`);
     if (reason === null) return;
 
-    const updatedItems = items.map((item) => {
-      if (item.id === itemId) {
+    const updatedRentals = rentals.map((rental) => {
+      if (rental.id === rentalId) {
         return {
-          ...item,
-          status: "AVAILABLE",
-          renter: null,
-          startDate: null,
-          endDate: null,
+          ...rental,
+          status: isOwner ? "REJECTED" : "CANCELLED",
           cancelReason: reason.trim() || `${actionName} 처리됨`,
         };
       }
-      return item;
+      return rental;
     });
 
-    setItems(updatedItems);
-    localStorage.setItem("items", JSON.stringify(updatedItems));
+    setRentals(updatedRentals);
+    saveRentals(updatedRentals);
     alert(`대여 신청이 ${actionName}되었습니다.`);
   };
 
@@ -181,8 +187,15 @@ function RentalStatusController() {
 
   const hintText = { fontSize: "13px", color: T.textMuted };
 
-  const myRelatedItems = items.filter(
-    (item) => item.owner === currentUser || item.renter === currentUser
+  const itemMap = new Map(items.map((item) => [item.id, item]));
+  const myRelatedRentals = rentals.filter((rental) => {
+    const item = itemMap.get(rental.itemId);
+    return item && (item.owner === currentUser || rental.renter === currentUser);
+  });
+  const myIdleOwnedItems = items.filter(
+    (item) =>
+      item.owner === currentUser &&
+      !myRelatedRentals.some((rental) => rental.itemId === item.id)
   );
 
   /* "(나)" 표시용 작은 태그 */
@@ -261,7 +274,7 @@ function RentalStatusController() {
         </div>
 
         {/* ===== 물품 상태 리스트 ===== */}
-        {myRelatedItems.length === 0 ? (
+        {myRelatedRentals.length === 0 && myIdleOwnedItems.length === 0 ? (
           <div
             style={{
               ...cardStyle,
@@ -275,17 +288,22 @@ function RentalStatusController() {
           </div>
         ) : (
           <div style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
-            {myRelatedItems.map((item) => {
+            {myRelatedRentals.map((rental) => {
+              const item = itemMap.get(rental.itemId);
+              if (!item) return null;
               const isOwner = item.owner === currentUser;
-              const isRenter = item.renter === currentUser;
-              const meta = STATUS_META[item.status] || { label: item.status, color: T.textMuted, bg: T.surface };
-              const rentalInfo = getRentalInfo(item);
+              const isRenter = rental.renter === currentUser;
+              const meta = STATUS_META[rental.status] || { label: rental.status, color: T.textMuted, bg: T.surface };
+              const rentalInfo = getRentalInfo(rental, item);
               const ownerDisplay = getDisplayName(item.owner);
-              const renterDisplay = item.renter ? getDisplayName(item.renter) : null;
+              const renterDisplay = rental.renter ? getDisplayName(rental.renter) : null;
+              const totalQty = getItemTotalQty(item);
+              const availableQty = getItemAvailableQty(item, rentals);
+              const qty = Math.max(1, Number(rental.qty) || 1);
 
               return (
                 <div
-                  key={item.id}
+                  key={rental.id}
                   style={{
                     ...cardStyle,
                     padding: isMobile ? "16px" : "20px 24px",
@@ -346,6 +364,12 @@ function RentalStatusController() {
                         <strong style={{ color: T.text }}>{Number(item.pricePerDay).toLocaleString()}원</strong>
                       </span>
                       <span>
+                        수량 <strong style={{ color: T.text }}>{qty}개</strong>
+                      </span>
+                      <span>
+                        잔여 <strong style={{ color: T.text }}>{availableQty}/{totalQty}</strong>
+                      </span>
+                      <span>
                         소유자 <strong style={{ color: T.text }}>{ownerDisplay}</strong>
                         {isOwner && meTag}
                       </span>
@@ -375,11 +399,17 @@ function RentalStatusController() {
                         <span>
                           대여 기간{" "}
                           <strong>
-                            {item.startDate} ~ {item.endDate} ({rentalInfo.days}일)
+                            {rental.startDate} ~ {rental.endDate} ({rentalInfo.days}일)
                           </strong>
                         </span>
                         <strong>총 {rentalInfo.totalPrice.toLocaleString()}원</strong>
                       </div>
+                    )}
+
+                    {rental.cancelReason && (
+                      <p style={{ margin: "8px 0 0 0", color: T.danger, fontSize: "12.5px" }}>
+                        사유: {rental.cancelReason}
+                      </p>
                     )}
 
                     {item.description && <p style={{ margin: "8px 0 0 0", color: T.textMuted }}>{item.description}</p>}
@@ -397,18 +427,18 @@ function RentalStatusController() {
                       }}
                     >
                       <span>등록일시 {formatDate(item.createdAt)}</span>
-                      {item.rentedAt && <span>대여시작 {formatDate(item.rentedAt)}</span>}
-                      {item.returnedAt && <span>반납완료 {formatDate(item.returnedAt)}</span>}
+                      {rental.rentedAt && <span>대여시작 {formatDate(rental.rentedAt)}</span>}
+                      {rental.returnedAt && <span>반납완료 {formatDate(rental.returnedAt)}</span>}
                     </div>
                   </div>
 
                   {/* 상태별 액션 */}
                   <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "8px" }}>
-                    {item.status === "REQUESTED" && isOwner && (
+                    {rental.status === "REQUESTED" && isOwner && (
                       <>
                         <button
                           type="button"
-                          onClick={() => updateItemStatus(item.id, "APPROVED")}
+                          onClick={() => updateRentalStatus(rental.id, "APPROVED")}
                           style={primaryBtn}
                           {...hoverBg(T.primary, T.primaryDark)}
                         >
@@ -416,7 +446,7 @@ function RentalStatusController() {
                         </button>
                         <button
                           type="button"
-                          onClick={() => handleCancelOrReject(item.id, true)}
+                          onClick={() => handleCancelOrReject(rental.id, true)}
                           style={dangerOutlineBtn}
                           {...hoverBg(T.cardBg, T.dangerLight)}
                         >
@@ -424,14 +454,14 @@ function RentalStatusController() {
                         </button>
                       </>
                     )}
-                    {item.status === "REQUESTED" && isRenter && (
+                    {rental.status === "REQUESTED" && isRenter && (
                       <>
                         <span style={{ ...hintText, color: T.warning, fontWeight: "500" }}>
                           소유자({ownerDisplay})의 예약 승인을 기다리는 중입니다.
                         </span>
                         <button
                           type="button"
-                          onClick={() => handleCancelOrReject(item.id, false)}
+                          onClick={() => handleCancelOrReject(rental.id, false)}
                           style={outlineBtn}
                           {...hoverBg(T.cardBg, T.bg)}
                         >
@@ -440,10 +470,10 @@ function RentalStatusController() {
                       </>
                     )}
 
-                    {item.status === "APPROVED" && (isOwner || isRenter) && (
+                    {rental.status === "APPROVED" && (isOwner || isRenter) && (
                       <button
                         type="button"
-                        onClick={() => updateItemStatus(item.id, "RENTED")}
+                        onClick={() => updateRentalStatus(rental.id, "RENTED")}
                         style={primaryBtn}
                         {...hoverBg(T.primary, T.primaryDark)}
                       >
@@ -451,56 +481,133 @@ function RentalStatusController() {
                       </button>
                     )}
 
-                    {item.status === "RENTED" && isRenter && (
+                    {rental.status === "RENTED" && isRenter && (
                       <button
                         type="button"
-                        onClick={() => updateItemStatus(item.id, "RETURN_REQUESTED")}
+                        onClick={() => updateRentalStatus(rental.id, "RETURN_REQUESTED")}
                         style={primaryBtn}
                         {...hoverBg(T.primary, T.primaryDark)}
                       >
                         반납 신청하기
                       </button>
                     )}
-                    {item.status === "RENTED" && isOwner && (
+                    {rental.status === "RENTED" && isOwner && (
                       <span style={hintText}>{renterDisplay}님이 물품을 대여 중입니다.</span>
                     )}
 
-                    {item.status === "RETURN_REQUESTED" && isOwner && (
+                    {rental.status === "RETURN_REQUESTED" && isOwner && (
                       <button
                         type="button"
-                        onClick={() => updateItemStatus(item.id, "RETURNED")}
+                        onClick={() => updateRentalStatus(rental.id, "RETURNED")}
                         style={primaryBtn}
                         {...hoverBg(T.primary, T.primaryDark)}
                       >
                         반납 확인 및 완료 처리
                       </button>
                     )}
-                    {item.status === "RETURN_REQUESTED" && isRenter && (
+                    {rental.status === "RETURN_REQUESTED" && isRenter && (
                       <span style={hintText}>소유자({ownerDisplay})의 반납 확인을 기다리는 중입니다.</span>
                     )}
 
-                    {item.status === "RETURNED" && (
-                      <>
-                        <span style={{ ...hintText, color: T.success, fontWeight: "500" }}>
-                          대여 및 반납이 완료된 거래입니다.
-                        </span>
-                        {isOwner && (
-                          <button
-                            type="button"
-                            onClick={() => updateItemStatus(item.id, "AVAILABLE", null)}
-                            style={outlineBtn}
-                            {...hoverBg(T.cardBg, T.bg)}
-                          >
-                            다시 대여 가능으로 전환
-                          </button>
-                        )}
-                      </>
-                    )}
-
-                    {item.status === "AVAILABLE" && isOwner && (
-                      <span style={hintText}>홈 화면에 공개되어 대여 신청을 기다리는 중입니다.</span>
+                    {rental.status === "RETURNED" && (
+                      <span style={{ ...hintText, color: T.success, fontWeight: "500" }}>
+                        대여 및 반납이 완료된 거래입니다.
+                      </span>
                     )}
                   </div>
+                </div>
+              );
+            })}
+
+            {myIdleOwnedItems.map((item) => {
+              const totalQty = getItemTotalQty(item);
+              const availableQty = getItemAvailableQty(item, rentals);
+              const meta = STATUS_META.AVAILABLE;
+              const ownerDisplay = getDisplayName(item.owner);
+
+              return (
+                <div
+                  key={`item-${item.id}`}
+                  style={{
+                    ...cardStyle,
+                    padding: isMobile ? "16px" : "20px 24px",
+                    display: "flex",
+                    flexDirection: "column",
+                    gap: "12px",
+                  }}
+                >
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "8px" }}>
+                    <div style={{ display: "flex", alignItems: "center", gap: "8px", minWidth: 0 }}>
+                      <span
+                        style={{
+                          fontSize: "11.5px",
+                          color: T.textMuted,
+                          backgroundColor: T.surface,
+                          padding: "3px 9px",
+                          borderRadius: "999px",
+                          fontWeight: "500",
+                          flexShrink: 0,
+                        }}
+                      >
+                        {item.category}
+                      </span>
+                      <strong
+                        style={{
+                          fontSize: "16px",
+                          color: T.text,
+                          overflow: "hidden",
+                          textOverflow: "ellipsis",
+                          whiteSpace: "nowrap",
+                          letterSpacing: "-0.01em",
+                        }}
+                      >
+                        {item.title}
+                      </strong>
+                    </div>
+                    <span
+                      style={{
+                        fontSize: "12px",
+                        fontWeight: "600",
+                        color: meta.color,
+                        backgroundColor: meta.bg,
+                        padding: "4px 10px",
+                        borderRadius: "999px",
+                        flexShrink: 0,
+                      }}
+                    >
+                      {availableQty}/{totalQty} {meta.label}
+                    </span>
+                  </div>
+
+                  <div style={{ fontSize: "13.5px", color: T.textMuted, lineHeight: "1.7" }}>
+                    <div style={{ display: "flex", flexWrap: "wrap", columnGap: "20px", rowGap: "2px" }}>
+                      <span>
+                        1일 대여료{" "}
+                        <strong style={{ color: T.text }}>{Number(item.pricePerDay).toLocaleString()}원</strong>
+                      </span>
+                      <span>
+                        소유자 <strong style={{ color: T.text }}>{ownerDisplay}</strong>
+                        {meTag}
+                      </span>
+                    </div>
+                    {item.description && <p style={{ margin: "8px 0 0 0", color: T.textMuted }}>{item.description}</p>}
+                    <div
+                      style={{
+                        marginTop: "10px",
+                        fontSize: "12px",
+                        color: T.textLight,
+                        display: "flex",
+                        flexWrap: "wrap",
+                        gap: "4px 16px",
+                        borderTop: `1px solid ${T.border}`,
+                        paddingTop: "10px",
+                      }}
+                    >
+                      <span>등록일시 {formatDate(item.createdAt)}</span>
+                    </div>
+                  </div>
+
+                  <span style={hintText}>홈 화면에 공개되어 대여 신청을 기다리는 중입니다.</span>
                 </div>
               );
             })}
