@@ -4,6 +4,7 @@ import { formatDate } from "../utils/dateUtils";
 import { useWindowWidth } from "../hooks/useWindowWidth";
 import CategoryThumb from "../components/CategoryThumb";
 import MyActivitySummary from "../components/MyActivitySummary";
+import RentalDatePicker from "../components/RentalDatePicker";
 
 
 /* ===== 디자인 토큰: pages 안의 모든 파일 상단에 동일하게 들어가는 블록 (외부 파일 불필요) ===== */
@@ -65,6 +66,7 @@ function Home() {
   const [searchTerm, setSearchTerm] = useState("");
   const [selectedCategory, setSelectedCategory] = useState("전체");
   const [selectedItem, setSelectedItem] = useState(null);
+  const [dateRange, setDateRange] = useState(null);
 
   useEffect(() => {
     const savedUsers = JSON.parse(localStorage.getItem("users")) || [];
@@ -78,6 +80,7 @@ function Home() {
     const handleKeyDown = (e) => {
       if (e.key === "Escape") {
         setSelectedItem(null);
+        setDateRange(null);
       }
     };
     window.addEventListener("keydown", handleKeyDown);
@@ -123,14 +126,27 @@ function Home() {
 
     const clickedItem = updatedItems.find((i) => i.id === item.id);
     setSelectedItem(clickedItem);
+    setDateRange(null);
   };
 
-  const handleRequestRental = (itemId) => {
+  const handleRequestRental = (itemId, selectedRange = null) => {
     if (!isLoggedIn) {
       alert("로그인이 필요합니다.");
       navigate("/login");
       return;
     }
+
+    if (selectedRange !== null && (!selectedRange?.from || !selectedRange?.to)) {
+      alert("대여 시작일과 반납일을 모두 선택해 주세요.");
+      return;
+    }
+
+    const startDate = selectedRange?.from
+      ? selectedRange.from.toISOString().split("T")[0]
+      : null;
+    const endDate = selectedRange?.to
+      ? selectedRange.to.toISOString().split("T")[0]
+      : null;
 
     const updatedItems = items.map((item) => {
       if (item.id === itemId) {
@@ -142,6 +158,7 @@ function Home() {
           ...item,
           status: "REQUESTED",
           renter: currentUser,
+          ...(startDate && endDate ? { startDate, endDate } : {}),
         };
       }
       return item;
@@ -150,6 +167,7 @@ function Home() {
     setItems(updatedItems);
     localStorage.setItem("items", JSON.stringify(updatedItems));
     setSelectedItem(null);
+    setDateRange(null);
     alert("대여 신청이 완료되었습니다.");
     navigate("/rental");
   };
@@ -427,7 +445,7 @@ function Home() {
                           type="button"
                           onClick={(e) => {
                             e.stopPropagation();
-                            handleRequestRental(item.id);
+                            handleSelectItem(item);
                           }}
                           {...hoverBg(T.primary, T.primaryDark)}
                           style={{
@@ -571,7 +589,10 @@ function Home() {
       {/* 물품 상세 보기 모달 */}
       {selectedItem && (
         <div
-          onClick={() => setSelectedItem(null)}
+          onClick={() => {
+            setSelectedItem(null);
+            setDateRange(null);
+          }}
           style={{
             position: "fixed",
             top: 0,
@@ -610,7 +631,10 @@ function Home() {
               <span style={categoryTag}>{selectedItem.category}</span>
               <button
                 type="button"
-                onClick={() => setSelectedItem(null)}
+                onClick={() => {
+                  setSelectedItem(null);
+                  setDateRange(null);
+                }}
                 {...hoverBg("transparent", T.surface)}
                 style={{
                   width: "30px",
@@ -660,13 +684,23 @@ function Home() {
                 {Number(selectedItem.pricePerDay).toLocaleString()}
                 <span style={{ fontSize: "13px", fontWeight: "400", color: T.textMuted, marginLeft: "4px" }}>원 / 1일</span>
               </div>
+
+              {selectedItem.owner !== currentUser && (
+                <div style={{ marginTop: "16px", display: "flex", justifyContent: "center" }}>
+                  <RentalDatePicker
+                    pricePerDay={Number(selectedItem.pricePerDay) || 0}
+                    disabledDates={[]}
+                    onChange={(selectedRange) => setDateRange(selectedRange)}
+                  />
+                </div>
+              )}
             </div>
 
             <div style={{ display: "flex", flexDirection: isMobile ? "column" : "row", gap: "8px", marginTop: "4px" }}>
               {selectedItem.owner !== currentUser ? (
                 <button
                   type="button"
-                  onClick={() => handleRequestRental(selectedItem.id)}
+                  onClick={() => handleRequestRental(selectedItem.id, dateRange)}
                   {...hoverBg(T.primary, T.primaryDark)}
                   style={{ ...primaryBtn, flex: 1, width: "auto" }}
                 >
@@ -690,7 +724,10 @@ function Home() {
               )}
               <button
                 type="button"
-                onClick={() => setSelectedItem(null)}
+                onClick={() => {
+                  setSelectedItem(null);
+                  setDateRange(null);
+                }}
                 {...hoverBg(T.cardBg, T.bg)}
                 style={{
                   padding: "11px 18px",
