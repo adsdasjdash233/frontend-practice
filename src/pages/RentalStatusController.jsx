@@ -75,16 +75,30 @@ function RentalStatusController() {
     setItems(savedItems);
   }, [isLoggedIn, currentUser, navigate]);
 
+  const getRentalInfo = (item) => {
+    if (!item.startDate || !item.endDate) return null;
+    const start = new Date(item.startDate);
+    const end = new Date(item.endDate);
+    const days = Math.floor((end - start) / (1000 * 60 * 60 * 24)) + 1;
+    if (Number.isNaN(days) || days <= 0) return null;
+    return {
+      days,
+      totalPrice: days * Number(item.pricePerDay || 0),
+    };
+  };
+
   const updateItemStatus = (itemId, nextStatus, renterName = undefined) => {
     const updatedItems = items.map((item) => {
       if (item.id === itemId) {
         const now = new Date().toISOString();
+        const isResetToAvailable = nextStatus === "AVAILABLE";
         return {
           ...item,
           status: nextStatus,
           renter: renterName !== undefined ? renterName : item.renter,
           rentedAt: nextStatus === "RENTED" ? now : item.rentedAt,
           returnedAt: nextStatus === "RETURNED" ? now : item.returnedAt,
+          ...(isResetToAvailable ? { startDate: null, endDate: null } : {}),
         };
       }
       return item;
@@ -105,6 +119,8 @@ function RentalStatusController() {
           ...item,
           status: "AVAILABLE",
           renter: null,
+          startDate: null,
+          endDate: null,
           cancelReason: reason.trim() || `${actionName} 처리됨`,
         };
       }
@@ -255,6 +271,7 @@ function RentalStatusController() {
               const isOwner = item.owner === currentUser;
               const isRenter = item.renter === currentUser;
               const meta = STATUS_META[item.status] || { label: item.status, color: T.textMuted, bg: T.surface };
+              const rentalInfo = getRentalInfo(item);
 
               return (
                 <div
@@ -327,6 +344,33 @@ function RentalStatusController() {
                         {isRenter && meTag}
                       </span>
                     </div>
+
+                    {rentalInfo && (
+                      <div
+                        style={{
+                          marginTop: "10px",
+                          padding: "9px 12px",
+                          backgroundColor: T.primarySoft,
+                          border: `1px solid ${T.primaryBorder}`,
+                          borderRadius: T.radiusSm,
+                          fontSize: "13px",
+                          color: T.primaryDark,
+                          display: "flex",
+                          flexWrap: "wrap",
+                          justifyContent: "space-between",
+                          alignItems: "center",
+                          gap: "6px 12px",
+                        }}
+                      >
+                        <span>
+                          대여 기간{" "}
+                          <strong>
+                            {item.startDate} ~ {item.endDate} ({rentalInfo.days}일)
+                          </strong>
+                        </span>
+                        <strong>총 {rentalInfo.totalPrice.toLocaleString()}원</strong>
+                      </div>
+                    )}
 
                     {item.description && <p style={{ margin: "8px 0 0 0", color: T.textMuted }}>{item.description}</p>}
 

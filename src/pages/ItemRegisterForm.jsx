@@ -57,6 +57,10 @@ function ItemRegisterForm() {
   const [category, setCategory] = useState("전자기기");
   const [pricePerDay, setPricePerDay] = useState("");
   const [description, setDescription] = useState("");
+  const [availableFrom, setAvailableFrom] = useState("");
+  const [availableTo, setAvailableTo] = useState("");
+
+  const todayStr = new Date().toISOString().split("T")[0];
 
   const handleSubmit = (e) => {
     e.preventDefault();
@@ -72,6 +76,11 @@ function ItemRegisterForm() {
       return;
     }
 
+    if (availableFrom && availableTo && availableFrom > availableTo) {
+      alert("대여 가능 종료일은 시작일 이후로 선택해 주세요.");
+      return;
+    }
+
     // 기존 로컬 스토리지의 물품 리스트 불러오기
     const existingItems = JSON.parse(localStorage.getItem("items")) || [];
 
@@ -82,6 +91,8 @@ function ItemRegisterForm() {
       category: category,
       pricePerDay: Number(pricePerDay),
       description: description.trim(),
+      availableFrom: availableFrom || null, // 대여 가능 시작일 (선택)
+      availableTo: availableTo || null, // 대여 가능 종료일 (선택)
       owner: currentUser, // 등록자 (FK / 회원 연동)
       status: "AVAILABLE", // 초기 상태: 대여 가능
       viewCount: 0, // ERD 조회수 기본값 반영
@@ -208,6 +219,61 @@ function ItemRegisterForm() {
               >
                 원
               </span>
+            </div>
+          </div>
+
+          {/* 대여 가능 기간 (선택) */}
+          <div style={fieldWrap}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+              <label style={labelStyle}>
+                대여 가능 기간{" "}
+                <span style={{ fontSize: "12px", fontWeight: "400", color: T.textMuted }}>
+                  (선택 · 미입력 시 상시 가능)
+                </span>
+              </label>
+              {(availableFrom || availableTo) && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAvailableFrom("");
+                    setAvailableTo("");
+                  }}
+                  style={{
+                    background: "none",
+                    border: "none",
+                    fontSize: "12px",
+                    color: T.textMuted,
+                    cursor: "pointer",
+                    textDecoration: "underline",
+                  }}
+                >
+                  기간 초기화
+                </button>
+              )}
+            </div>
+            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "10px" }}>
+              <div>
+                <div style={{ fontSize: "11.5px", color: T.textMuted, marginBottom: "4px" }}>시작일</div>
+                <input
+                  type="date"
+                  min={todayStr}
+                  value={availableFrom}
+                  onChange={(e) => setAvailableFrom(e.target.value)}
+                  style={fieldStyle}
+                  {...focusRing}
+                />
+              </div>
+              <div>
+                <div style={{ fontSize: "11.5px", color: T.textMuted, marginBottom: "4px" }}>종료일</div>
+                <input
+                  type="date"
+                  min={availableFrom || todayStr}
+                  value={availableTo}
+                  onChange={(e) => setAvailableTo(e.target.value)}
+                  style={fieldStyle}
+                  {...focusRing}
+                />
+              </div>
             </div>
           </div>
 

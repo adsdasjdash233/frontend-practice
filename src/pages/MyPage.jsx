@@ -48,6 +48,15 @@ const focusRing = {
   onBlur: (e) => { e.target.style.borderColor = T.border; e.target.style.boxShadow = "none"; },
 };
 
+const STATUS_META = {
+  AVAILABLE: { label: "대여 가능", color: T.success, bg: T.successLight },
+  REQUESTED: { label: "예약중", color: T.warning, bg: T.warningLight },
+  APPROVED: { label: "대여 승인됨", color: T.info, bg: T.infoLight },
+  RENTED: { label: "대여 중", color: T.primaryDark, bg: T.primaryLight },
+  RETURN_REQUESTED: { label: "반납 신청됨", color: T.warning, bg: T.warningLight },
+  RETURNED: { label: "반납 완료", color: T.purple, bg: T.purpleLight },
+};
+
 function MyPage({ setIsLoggedIn }) {
   const navigate = useNavigate();
   const { isMobile, isTablet } = useWindowWidth();
@@ -81,7 +90,7 @@ function MyPage({ setIsLoggedIn }) {
   });
 
   const [myItemsCount, setMyItemsCount] = useState(0);
-  const [myRentalCount, setMyRentalCount] = useState(0);
+  const [myRentalItems, setMyRentalItems] = useState([]);
 
   useEffect(() => {
     if (!isLoggedIn || !currentUser) {
@@ -100,8 +109,20 @@ function MyPage({ setIsLoggedIn }) {
 
     const allItems = JSON.parse(localStorage.getItem("items")) || [];
     setMyItemsCount(allItems.filter((item) => item.owner === currentUser).length);
-    setMyRentalCount(allItems.filter((item) => item.renter === currentUser && item.status !== "AVAILABLE").length);
+    setMyRentalItems(allItems.filter((item) => item.renter === currentUser && item.status !== "AVAILABLE"));
   }, [isLoggedIn, currentUser, navigate]);
+
+  const getRentalInfo = (item) => {
+    if (!item.startDate || !item.endDate) return null;
+    const start = new Date(item.startDate);
+    const end = new Date(item.endDate);
+    const days = Math.floor((end - start) / (1000 * 60 * 60 * 24)) + 1;
+    if (Number.isNaN(days) || days <= 0) return null;
+    return {
+      days,
+      totalPrice: days * Number(item.pricePerDay || 0),
+    };
+  };
 
   // 일반 회원 본인 확인 (비밀번호)
   const handleUnlock = (e) => {
@@ -530,7 +551,7 @@ function MyPage({ setIsLoggedIn }) {
             )}
           </div>
 
-          {/* [우측/하단] 나의 활동 요약 및 바로가기 */}
+          {/* [우측/하단] 나의 활동 요약 및 대여 내역 */}
           <div style={{ display: "flex", flexDirection: "column", gap: "16px" }}>
             <div style={cardStyle}>
               <h3 style={cardTitle}>나의 대여 활동 요약</h3>
@@ -559,11 +580,68 @@ function MyPage({ setIsLoggedIn }) {
                 >
                   <div style={{ fontSize: "12.5px", color: T.textMuted, marginBottom: "6px" }}>진행 중인 대여/신청</div>
                   <div style={{ fontSize: "24px", fontWeight: "700", color: T.info, letterSpacing: "-0.02em" }}>
-                    {myRentalCount}
+                    {myRentalItems.length}
                     <span style={{ fontSize: "13px", fontWeight: "500", marginLeft: "2px" }}>건</span>
                   </div>
                 </div>
               </div>
+
+              {myRentalItems.length > 0 && (
+                <div style={{ marginTop: "16px", display: "flex", flexDirection: "column", gap: "8px" }}>
+                  <div style={{ fontSize: "13px", fontWeight: "600", color: T.text }}>내 대여 내역</div>
+                  {myRentalItems.map((item) => {
+                    const meta = STATUS_META[item.status] || { label: item.status, color: T.textMuted, bg: T.surface };
+                    const rentalInfo = getRentalInfo(item);
+                    return (
+                      <div
+                        key={item.id}
+                        onClick={() => navigate("/rental")}
+                        {...hoverBg(T.bg, T.surface)}
+                        style={{
+                          padding: "11px 13px",
+                          backgroundColor: T.bg,
+                          border: `1px solid ${T.border}`,
+                          borderRadius: T.radiusSm,
+                          cursor: "pointer",
+                          display: "flex",
+                          flexDirection: "column",
+                          gap: "4px",
+                          transition: "background-color 0.15s",
+                        }}
+                      >
+                        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "8px" }}>
+                          <strong style={{ fontSize: "13.5px", color: T.text, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                            {item.title}
+                          </strong>
+                          <span
+                            style={{
+                              fontSize: "11px",
+                              fontWeight: "600",
+                              color: meta.color,
+                              backgroundColor: meta.bg,
+                              padding: "2px 8px",
+                              borderRadius: "999px",
+                              flexShrink: 0,
+                            }}
+                          >
+                            {meta.label}
+                          </span>
+                        </div>
+                        {rentalInfo ? (
+                          <div style={{ fontSize: "12px", color: T.primaryDark, fontWeight: "500" }}>
+                            {item.startDate} ~ {item.endDate} ({rentalInfo.days}일) · 총 {rentalInfo.totalPrice.toLocaleString()}원
+                          </div>
+                        ) : (
+                          <div style={{ fontSize: "12px", color: T.textLight }}>
+                            1일 {Number(item.pricePerDay || 0).toLocaleString()}원
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+
               <button
                 type="button"
                 onClick={() => navigate("/rental")}
