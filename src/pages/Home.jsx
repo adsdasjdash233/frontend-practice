@@ -7,7 +7,6 @@ import MyActivitySummary from "../components/MyActivitySummary";
 import RentalDatePicker from "../components/RentalDatePicker";
 
 
-/* ===== 디자인 토큰: pages 안의 모든 파일 상단에 동일하게 들어가는 블록 (외부 파일 불필요) ===== */
 const T = {
   primary: "#0d9488",
   primaryDark: "#0f766e",
@@ -53,6 +52,39 @@ const focusRing = {
 
 const CATEGORIES = ["전체", "전자기기", "서적/교재", "캠핑/레저", "생활용품", "기타"];
 
+const parseLocalDate = (dateStr) => {
+  if (!dateStr || typeof dateStr !== "string") return null;
+  const parts = dateStr.split("-").map(Number);
+  if (parts.length !== 3 || parts.some((n) => Number.isNaN(n))) return null;
+  const [y, m, d] = parts;
+  const date = new Date(y, m - 1, d);
+  if (
+    date.getFullYear() !== y ||
+    date.getMonth() !== m - 1 ||
+    date.getDate() !== d
+  ) {
+    return null;
+  }
+  return date;
+};
+
+const toLocalDateStr = (date) => {
+  if (!(date instanceof Date) || Number.isNaN(date.getTime())) return null;
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, "0");
+  const d = String(date.getDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
+};
+
+const buildDisabledDates = (item) => {
+  const disabled = [];
+  const fromDate = parseLocalDate(item?.availableFrom);
+  const toDate = parseLocalDate(item?.availableTo);
+  if (fromDate) disabled.push({ before: fromDate });
+  if (toDate) disabled.push({ after: toDate });
+  return disabled;
+};
+
 function Home() {
   const navigate = useNavigate();
   const { isMobile, isTablet } = useWindowWidth();
@@ -87,15 +119,14 @@ function Home() {
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [selectedItem]);
 
-  // 내부 식별자(id)로 표시명(닉네임 -> 이름 -> 아이디) 조회
   const getDisplayName = (userId) => {
     if (!userId) return "알 수 없음";
     const found = users.find((u) => u.id === userId);
-    return found?.nickname || found?.name || userId;
+    return found?.nickname?.trim() || found?.name?.trim() || userId;
   };
 
   const currentUserObj = users.find((u) => u.id === currentUser) || null;
-  const currentDisplayName = currentUserObj?.nickname || currentUserObj?.name || currentUser || "사용자";
+  const currentDisplayName = currentUserObj?.nickname?.trim() || currentUserObj?.name?.trim() || currentUser || "사용자";
 
   const availableItems = items.filter((item) => item.status === "AVAILABLE");
 
@@ -141,19 +172,27 @@ function Home() {
       return;
     }
 
-    const startDate = selectedRange?.from
-      ? selectedRange.from.toISOString().split("T")[0]
-      : null;
-    const endDate = selectedRange?.to
-      ? selectedRange.to.toISOString().split("T")[0]
-      : null;
+    const targetItem = items.find((item) => item.id === itemId);
+    if (targetItem?.owner === currentUser) {
+      alert("본인이 등록한 물품은 대여할 수 없습니다.");
+      return;
+    }
+
+    const startDate = toLocalDateStr(selectedRange?.from);
+    const endDate = toLocalDateStr(selectedRange?.to);
+
+    if (
+      startDate &&
+      endDate &&
+      ((targetItem?.availableFrom && startDate < targetItem.availableFrom) ||
+        (targetItem?.availableTo && endDate > targetItem.availableTo))
+    ) {
+      alert("대여 가능 기간 내의 날짜만 선택할 수 있습니다.");
+      return;
+    }
 
     const updatedItems = items.map((item) => {
       if (item.id === itemId) {
-        if (item.owner === currentUser) {
-          alert("본인이 등록한 물품은 본인이 대여할 수 없습니다.");
-          return item;
-        }
         return {
           ...item,
           status: "REQUESTED",
@@ -580,7 +619,7 @@ function Home() {
             <ul style={{ margin: 0, paddingLeft: "18px" }}>
               <li>대여 가능한 물품만 표시됩니다.</li>
               <li>카테고리와 검색어로 원하는 물품을 좁혀볼 수 있습니다.</li>
-              <li>물품 카드를 클릭하면 상세 내용과 조회수가 증가합니다.</li>
+              <li>물품 카드를 클릭하면 상세 정보를 확인할 수 있습니다.</li>
             </ul>
           </div>
         </div>
@@ -688,8 +727,9 @@ function Home() {
               {selectedItem.owner !== currentUser && (
                 <div style={{ marginTop: "16px", display: "flex", justifyContent: "center" }}>
                   <RentalDatePicker
+                    key={selectedItem.id}
                     pricePerDay={Number(selectedItem.pricePerDay) || 0}
-                    disabledDates={[]}
+                    disabledDates={buildDisabledDates(selectedItem)}
                     onChange={(selectedRange) => setDateRange(selectedRange)}
                   />
                 </div>

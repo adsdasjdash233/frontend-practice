@@ -1,7 +1,6 @@
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
 
-/* ===== 디자인 토큰: pages 안의 모든 파일 상단에 동일하게 들어가는 블록 (외부 파일 불필요) ===== */
 const T = {
   primary: "#0d9488",
   primaryDark: "#0f766e",
@@ -52,7 +51,8 @@ function ItemRegisterForm() {
   const isLoggedIn = localStorage.getItem("isLoggedIn") === "true";
   const currentUser = localStorage.getItem("currentUser");
 
-  // ERD 기준 물품(Item) 필드 구조에 맞춘 상태값 정의
+  const [users, setUsers] = useState([]);
+
   const [title, setTitle] = useState("");
   const [category, setCategory] = useState("전자기기");
   const [pricePerDay, setPricePerDay] = useState("");
@@ -60,7 +60,19 @@ function ItemRegisterForm() {
   const [availableFrom, setAvailableFrom] = useState("");
   const [availableTo, setAvailableTo] = useState("");
 
-  const todayStr = new Date().toISOString().split("T")[0];
+  useEffect(() => {
+    const savedUsers = JSON.parse(localStorage.getItem("users")) || [];
+    setUsers(savedUsers);
+  }, []);
+
+  const getDisplayName = (userId) => {
+    if (!userId) return "비회원";
+    const found = users.find((u) => u.id === userId);
+    return found?.nickname?.trim() || found?.name?.trim() || userId;
+  };
+
+  const now = new Date();
+  const todayStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
 
   const handleSubmit = (e) => {
     e.preventDefault();
@@ -81,29 +93,26 @@ function ItemRegisterForm() {
       return;
     }
 
-    // 기존 로컬 스토리지의 물품 리스트 불러오기
     const existingItems = JSON.parse(localStorage.getItem("items")) || [];
 
-    // ERD 명세서에 맞춘 새로운 물품 객체 생성
     const newItem = {
-      id: Date.now(), // 고유 식별자 (PK)
+      id: Date.now(),
       title: title.trim(),
       category: category,
       pricePerDay: Number(pricePerDay),
       description: description.trim(),
-      availableFrom: availableFrom || null, // 대여 가능 시작일 (선택)
-      availableTo: availableTo || null, // 대여 가능 종료일 (선택)
-      owner: currentUser, // 등록자 (FK / 회원 연동)
-      status: "AVAILABLE", // 초기 상태: 대여 가능
-      viewCount: 0, // ERD 조회수 기본값 반영
-      createdAt: new Date().toISOString(), // 등록일시
+      availableFrom: availableFrom || null,
+      availableTo: availableTo || null,
+      owner: currentUser,
+      status: "AVAILABLE",
+      viewCount: 0,
+      createdAt: new Date().toISOString(),
     };
 
-    // 리스트에 추가 후 저장
     const updatedItems = [newItem, ...existingItems];
     localStorage.setItem("items", JSON.stringify(updatedItems));
 
-    alert("물품이 성공적으로 등록되었습니다!");
+    alert("물품이 등록되었습니다.");
     navigate("/");
   };
 
@@ -172,7 +181,9 @@ function ItemRegisterForm() {
             }}
           >
             <span>등록자(소유자)</span>
-            <strong style={{ color: T.text, fontWeight: "600" }}>{currentUser || "비회원"}</strong>
+            <strong style={{ color: T.text, fontWeight: "600" }}>
+              {isLoggedIn ? getDisplayName(currentUser) : "비회원"}
+            </strong>
           </div>
 
           {/* 물품 제목 */}

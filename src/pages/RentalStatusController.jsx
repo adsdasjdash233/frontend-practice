@@ -2,7 +2,6 @@ import { useState, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
 import { formatDate } from "../utils/dateUtils";
 import { useWindowWidth } from "../hooks/useWindowWidth";
-/* ===== 디자인 토큰: pages 안의 모든 파일 상단에 동일하게 들어가는 블록 (외부 파일 불필요) ===== */
 const T = {
   primary: "#0d9488",
   primaryDark: "#0f766e",
@@ -63,6 +62,7 @@ function RentalStatusController() {
   const currentUser = localStorage.getItem("currentUser");
   const isLoggedIn = localStorage.getItem("isLoggedIn") === "true";
 
+  const [users, setUsers] = useState([]);
   const [items, setItems] = useState([]);
 
   useEffect(() => {
@@ -71,9 +71,17 @@ function RentalStatusController() {
       navigate("/login");
       return;
     }
+    const savedUsers = JSON.parse(localStorage.getItem("users")) || [];
     const savedItems = JSON.parse(localStorage.getItem("items")) || [];
+    setUsers(savedUsers);
     setItems(savedItems);
   }, [isLoggedIn, currentUser, navigate]);
+
+  const getDisplayName = (userId) => {
+    if (!userId) return "알 수 없음";
+    const found = users.find((u) => u.id === userId);
+    return found?.nickname?.trim() || found?.name?.trim() || userId;
+  };
 
   const getRentalInfo = (item) => {
     if (!item.startDate || !item.endDate) return null;
@@ -248,7 +256,7 @@ function RentalStatusController() {
               flexShrink: 0,
             }}
           >
-            접속 계정 <strong style={{ color: T.text, marginLeft: "4px" }}>{currentUser}</strong>
+            접속 계정 <strong style={{ color: T.text, marginLeft: "4px" }}>{getDisplayName(currentUser)}</strong>
           </span>
         </div>
 
@@ -272,6 +280,8 @@ function RentalStatusController() {
               const isRenter = item.renter === currentUser;
               const meta = STATUS_META[item.status] || { label: item.status, color: T.textMuted, bg: T.surface };
               const rentalInfo = getRentalInfo(item);
+              const ownerDisplay = getDisplayName(item.owner);
+              const renterDisplay = item.renter ? getDisplayName(item.renter) : null;
 
               return (
                 <div
@@ -336,11 +346,11 @@ function RentalStatusController() {
                         <strong style={{ color: T.text }}>{Number(item.pricePerDay).toLocaleString()}원</strong>
                       </span>
                       <span>
-                        소유자 <strong style={{ color: T.text }}>{item.owner}</strong>
+                        소유자 <strong style={{ color: T.text }}>{ownerDisplay}</strong>
                         {isOwner && meTag}
                       </span>
                       <span>
-                        대여자 <strong style={{ color: T.text }}>{item.renter || "없음"}</strong>
+                        대여자 <strong style={{ color: T.text }}>{renterDisplay || "없음"}</strong>
                         {isRenter && meTag}
                       </span>
                     </div>
@@ -402,7 +412,7 @@ function RentalStatusController() {
                           style={primaryBtn}
                           {...hoverBg(T.primary, T.primaryDark)}
                         >
-                          대여 승인하기 ({item.renter}님 예약)
+                          대여 승인하기 ({renterDisplay}님 예약)
                         </button>
                         <button
                           type="button"
@@ -417,7 +427,7 @@ function RentalStatusController() {
                     {item.status === "REQUESTED" && isRenter && (
                       <>
                         <span style={{ ...hintText, color: T.warning, fontWeight: "500" }}>
-                          소유자({item.owner})의 예약 승인을 기다리는 중입니다.
+                          소유자({ownerDisplay})의 예약 승인을 기다리는 중입니다.
                         </span>
                         <button
                           type="button"
@@ -452,7 +462,7 @@ function RentalStatusController() {
                       </button>
                     )}
                     {item.status === "RENTED" && isOwner && (
-                      <span style={hintText}>{item.renter}님이 물품을 대여 중입니다.</span>
+                      <span style={hintText}>{renterDisplay}님이 물품을 대여 중입니다.</span>
                     )}
 
                     {item.status === "RETURN_REQUESTED" && isOwner && (
@@ -466,7 +476,7 @@ function RentalStatusController() {
                       </button>
                     )}
                     {item.status === "RETURN_REQUESTED" && isRenter && (
-                      <span style={hintText}>소유자({item.owner})의 반납 확인을 기다리는 중입니다.</span>
+                      <span style={hintText}>소유자({ownerDisplay})의 반납 확인을 기다리는 중입니다.</span>
                     )}
 
                     {item.status === "RETURNED" && (

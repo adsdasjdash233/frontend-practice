@@ -4,7 +4,6 @@ import { GoogleLogin } from "@react-oauth/google";
 import { jwtDecode } from "jwt-decode";
 import { useWindowWidth } from "../hooks/useWindowWidth";
 
-/* ===== 디자인 토큰: pages 안의 모든 파일 상단에 동일하게 들어가는 블록 (외부 파일 불필요) ===== */
 const T = {
   primary: "#0d9488",
   primaryDark: "#0f766e",
@@ -68,6 +67,7 @@ function MyPage({ setIsLoggedIn }) {
   const [userInfo, setUserInfo] = useState({
     id: "",
     password: "",
+    nickname: "",
     name: "",
     gender: "남성",
     residence: "",
@@ -84,6 +84,7 @@ function MyPage({ setIsLoggedIn }) {
 
   const [editForm, setEditForm] = useState({
     password: "",
+    nickname: "",
     name: "",
     gender: "남성",
     residence: "",
@@ -104,7 +105,7 @@ function MyPage({ setIsLoggedIn }) {
 
     if (foundUser) {
       setUserInfo(foundUser);
-      setEditForm({ ...foundUser, password: "" });
+      setEditForm({ ...foundUser, nickname: foundUser.nickname || "", password: "" });
     }
 
     const allItems = JSON.parse(localStorage.getItem("items")) || [];
@@ -130,7 +131,7 @@ function MyPage({ setIsLoggedIn }) {
     if (authPassword === userInfo.password) {
       setIsUnlocked(true);
       setIsEditing(true);
-      setEditForm({ ...userInfo, password: "" });
+      setEditForm({ ...userInfo, nickname: userInfo.nickname || "", password: "" });
       alert("인증되었습니다. 회원 정보를 수정하거나 탈퇴할 수 있습니다.");
     } else {
       alert("비밀번호가 일치하지 않습니다.");
@@ -145,7 +146,7 @@ function MyPage({ setIsLoggedIn }) {
     if (decoded.email === targetEmail) {
       setIsUnlocked(true);
       setIsEditing(true);
-      setEditForm({ ...userInfo, password: "" });
+      setEditForm({ ...userInfo, nickname: userInfo.nickname || "", password: "" });
       alert("구글 계정 재인증이 완료되었습니다. 회원 정보를 수정하거나 탈퇴할 수 있습니다.");
     } else {
       alert("현재 로그인된 구글 계정과 일치하지 않습니다. 같은 계정으로 인증해주세요.");
@@ -164,15 +165,28 @@ function MyPage({ setIsLoggedIn }) {
   const handleSave = (e) => {
     e.preventDefault();
 
+    const users = JSON.parse(localStorage.getItem("users")) || [];
+    const trimmedNickname = (editForm.nickname || "").trim();
+
+    if (trimmedNickname) {
+      const isDuplicate = users.some(
+        (user) => user.id !== currentUser && (user.nickname || "").trim() === trimmedNickname
+      );
+      if (isDuplicate) {
+        alert("이미 사용 중인 닉네임입니다. 다른 닉네임을 입력해주세요.");
+        return;
+      }
+    }
+
     const updatedUser = {
       ...userInfo,
       ...(isGoogleUser ? {} : { password: editForm.password || userInfo.password }),
+      nickname: trimmedNickname,
       name: editForm.name.trim(),
       gender: editForm.gender,
       residence: editForm.residence.trim(),
     };
 
-    const users = JSON.parse(localStorage.getItem("users")) || [];
     const updatedUsers = users.map((user) => (user.id === currentUser ? updatedUser : user));
 
     localStorage.setItem("users", JSON.stringify(updatedUsers));
@@ -180,7 +194,7 @@ function MyPage({ setIsLoggedIn }) {
     setIsEditing(false);
     setIsUnlocked(false);
     setAuthPassword("");
-    alert("회원 정보가 성공적으로 수정되었습니다.");
+    alert("회원 정보가 수정되었습니다.");
   };
 
   const handleLogout = () => {
@@ -266,6 +280,7 @@ function MyPage({ setIsLoggedIn }) {
   const infoRows = [
     ["아이디", userInfo.id],
     isGoogleUser ? ["로그인 방식", "Google 계정"] : ["비밀번호", "••••••••"],
+    ["닉네임", userInfo.nickname || "미설정"],
     ["이름", userInfo.name || "미입력"],
     ["성별", userInfo.gender || "미입력"],
     ["거주지역", userInfo.residence || "미입력"],
@@ -353,7 +368,7 @@ function MyPage({ setIsLoggedIn }) {
                 {isGoogleUser ? (
                   <>
                     <p style={{ fontSize: "13px", color: T.textMuted, margin: "0 0 16px 0", lineHeight: "1.6" }}>
-                      구글 소셜 계정은 비밀번호 대신 같은 Google 계정으로 다시 인증해 정보를 수정하거나 탈퇴합니다.
+                      구글 계정은 비밀번호 대신 같은 계정으로 다시 인증해 주세요.
                     </p>
                     <div style={{ display: "flex", justifyContent: "center" }}>
                       <GoogleLogin
@@ -427,6 +442,19 @@ function MyPage({ setIsLoggedIn }) {
                       />
                     </div>
                   )}
+
+                  <div style={fieldWrap}>
+                    <label style={labelStyle}>닉네임</label>
+                    <input
+                      type="text"
+                      name="nickname"
+                      placeholder="홈·대여 화면에 표시될 닉네임"
+                      value={editForm.nickname || ""}
+                      onChange={handleChange}
+                      style={inputStyle}
+                      {...focusRing}
+                    />
+                  </div>
 
                   <div style={fieldWrap}>
                     <label style={labelStyle}>이름</label>
